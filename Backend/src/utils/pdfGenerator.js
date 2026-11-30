@@ -545,25 +545,19 @@ function createPdfWithPdfKit(data, lang = "en") {
       doc.on("end", () => resolve(Buffer.concat(chunks)));
       doc.on("error", (err) => reject(err));
 
-      // ── Watermark: Subtle diagonal brand text in center background ──
-      doc.save();
-      const centerX = 226.77 / 2;
-      const centerY = docHeight / 2;
-      doc.rotate(-32, { origin: [centerX, centerY] });
-      doc.fontSize(34).font("Helvetica-Bold").fillColor("#0d4f2f", 0.045);
-      doc.text("MILKIFY", 0, centerY - 17, { width: 226.77, align: "center" });
-      doc.restore();
-
       const shopName = data.adminShopName || "Milkify Dairy";
 
       // ── Brand Logo Header ──
+      // Reset doc.y to top margin after logo to prevent page overflow
+      const startY = doc.y;
       const logoBuf = getLogoBuffer();
       if (logoBuf) {
         try {
-          const imgY = doc.y;
-          doc.image(logoBuf, (226.77 - 28) / 2, imgY, { width: 28, height: 28 });
-          doc.y = imgY + 31;
-        } catch (_) {}
+          doc.image(logoBuf, (226.77 - 28) / 2, startY, { width: 28, height: 28 });
+          doc.y = startY + 31;  // explicitly reset y; image() alone can corrupt flow
+        } catch (_) {
+          doc.y = startY;  // on error, reset to known safe position
+        }
       }
 
       // ── Header ──
@@ -699,6 +693,21 @@ function createPdfWithPdfKit(data, lang = "en") {
       doc.moveDown(0.2);
       doc.fontSize(5.5).font("Helvetica").fillColor("#555");
       doc.text(`${L.generated || "Generated"}: ${fmtDateTime()}`, 8, doc.y, { width: 210, align: "center" });
+
+      // ── Watermark: drawn LAST at absolute position so it NEVER affects doc.y flow ──
+      // This is the correct pattern — watermark is purely cosmetic, drawn after all content.
+      try {
+        const savedY = doc.y;
+        doc.save();
+        const wmCenterX = 226.77 / 2;
+        const wmCenterY = docHeight / 2;
+        doc.rotate(-32, { origin: [wmCenterX, wmCenterY] });
+        doc.fontSize(34).font("Helvetica-Bold").fillColor("#0d4f2f", 0.045);
+        // Use explicit coords — no text flow advancement since we restore immediately
+        doc.text("MILKIFY", 0, wmCenterY - 17, { width: 226.77, align: "center", lineBreak: false });
+        doc.restore();
+        doc.y = savedY;  // ← CRITICAL: restore doc.y after rotate+text
+      } catch (_) {}
 
       doc.end();
     } catch (err) {
