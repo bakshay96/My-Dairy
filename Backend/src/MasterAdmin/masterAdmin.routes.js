@@ -52,6 +52,8 @@ const {
   getAllAdvertisements,
   updateAdvertisement,
   deleteAdvertisement,
+  retriggerAdvertisement,
+  launchNowAdvertisement,
   getMyAdvertisements,
   dismissAdvertisement,
 } = require("./advertisement.controller");
@@ -132,6 +134,9 @@ masterRouter.delete("/promo-codes/:id", masterAuthMiddleware, deletePromoCode);
 masterRouter.get("/advertisements", masterAuthMiddleware, getAllAdvertisements);
 masterRouter.post("/advertisements", masterAuthMiddleware, createAdvertisement);
 masterRouter.patch("/advertisements/:id", masterAuthMiddleware, updateAdvertisement);
+masterRouter.post("/advertisements/:id/retrigger", masterAuthMiddleware, retriggerAdvertisement);
+masterRouter.patch("/advertisements/:id/retrigger", masterAuthMiddleware, retriggerAdvertisement);
+masterRouter.post("/advertisements/:id/launch-now", masterAuthMiddleware, launchNowAdvertisement);
 masterRouter.delete("/advertisements/:id", masterAuthMiddleware, deleteAdvertisement);
 
 // Admin: fetch their active ads + dismiss

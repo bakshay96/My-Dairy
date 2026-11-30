@@ -6,7 +6,7 @@ import { socket } from "@/lib/socket";
 import { useAuthStore } from "@/lib/store";
 import {
   X, ChevronDown, ChevronUp, ExternalLink, ChevronLeft, ChevronRight,
-  Info, CheckCircle2, AlertTriangle, Gift, Zap,
+  Info, CheckCircle2, AlertTriangle, Gift, Zap, ArrowRight,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -407,15 +407,19 @@ export default function AlertBanner({ suppress = false }) {
               {ctaUrl && currentAd.ctaLabel && (
                 <a
                   href={ctaUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  target={ctaUrl.startsWith("http") ? "_blank" : undefined}
+                  rel={ctaUrl.startsWith("http") ? "noopener noreferrer" : undefined}
                   className={cn(
                     "inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold px-2 sm:px-2.5 py-1 rounded-lg transition-colors",
                     cfg.cta
                   )}
                 >
                   {currentAd.ctaLabel}
-                  <ExternalLink className="h-3 w-3" />
+                  {ctaUrl.startsWith("http") ? (
+                    <ExternalLink className="h-3 w-3" />
+                  ) : (
+                    <ArrowRight className="h-3 w-3" />
+                  )}
                 </a>
               )}
               {isExpand && (
