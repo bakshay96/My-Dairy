@@ -16,8 +16,8 @@ const PDFDocument = require("pdfkit");
 // ── i18n labels ────────────────────────────────────────────────────────────
 const LABELS = {
   en: {
-    title: "THERMAL MILK COLLECTION SLIP",
-    slipSubtitle: "POS 80mm Cycle Statement",
+    title: "MILK COLLECTION STATEMENT",
+    slipSubtitle: "Cooperative Billing Statement",
     farmer: "FARMER", memberId: "MEMBER ID", mobile: "MOBILE",
     village: "VILLAGE", period: "PERIOD", filter: "VIEW",
     date: "DATE", shift: "S", category: "CAT", liters: "LTR",
@@ -31,14 +31,14 @@ const LABELS = {
     unpaidStamp: "*** BALANCE DUE / देय बाकी ***",
     partialStamp: "*** PARTIALLY PAID / अंशतः चुकता ***",
     receiverSign: "Farmer Sign", officeSign: "Authorized Sign",
-    generated: "Generated", footer: "System Generated - POS Thermal Slip",
+    generated: "Generated", tagline: "Milkify — Make Dairy Digital",
     morning: "M", evening: "E",
     statusPaid: "PAID", statusUnpaid: "UNPD",
     allFilter: "All Entries", unpaidFilter: "Unpaid Only", paidFilter: "Paid Only",
   },
   hi: {
-    title: "थर्मल दूध संग्रह पर्ची",
-    slipSubtitle: "पीओएस 80mm चक्र विवरण",
+    title: "दूध संकलन विवरण",
+    slipSubtitle: "डेयरी बिलिंग विवरण",
     farmer: "किसान", memberId: "सदस्य ID", mobile: "मोबाइल",
     village: "गाँव", period: "अवधि", filter: "श्रेणी",
     date: "तारीख", shift: "प", category: "प्र", liters: "लीटर",
@@ -52,14 +52,14 @@ const LABELS = {
     unpaidStamp: "*** देय बाकी / UNPAID ***",
     partialStamp: "*** अंशतः चुकता / PARTIAL ***",
     receiverSign: "किसान हस्ताक्षर", officeSign: "कार्यालय हस्ताक्षर",
-    generated: "निर्मिती समय", footer: "Milkify डेयरी - थर्मल पावती",
+    generated: "निर्मिती समय", tagline: "Milkify — Make Dairy Digital",
     morning: "स", evening: "श",
     statusPaid: "चुकता", statusUnpaid: "बाकी",
     allFilter: "सभी प्रविष्टियां", unpaidFilter: "केवल बाकी", paidFilter: "केवल चुकता",
   },
   mr: {
-    title: "थर्मल दूध संकलन पावती",
-    slipSubtitle: "POS 80mm सायकल पावती",
+    title: "दूध संकलन पावती",
+    slipSubtitle: "डेअरी बिलिंग गोषवारा",
     farmer: "शेतकरी", memberId: "सदस्य ID", mobile: "मोबाइल",
     village: "गाव", period: "कालावधी", filter: "प्रवर्ग",
     date: "तारीख", shift: "स", category: "प्र", liters: "लिटर",
@@ -73,7 +73,7 @@ const LABELS = {
     unpaidStamp: "*** देय बाकी / UNPAID ***",
     partialStamp: "*** अंशतः चुकता / PARTIAL ***",
     receiverSign: "शेतकरी स्वाक्षरी", officeSign: "डेअरी स्वाक्षरी",
-    generated: "निर्मिती वेळ", footer: "Milkify डेअरी - POS थर्मल पावती",
+    generated: "निर्मिती वेळ", tagline: "Milkify — Make Dairy Digital",
     morning: "स", evening: "सं",
     statusPaid: "चुकता", statusUnpaid: "बाकी",
     allFilter: "सर्व नोंदी", unpaidFilter: "फक्त बाकी नोंदी", paidFilter: "फक्त चुकता नोंदी",
@@ -107,6 +107,23 @@ const CAT_MAP = {
   mr: { cow: "गाय", goat: "बकरी", buffalo: "म्हैस" },
 };
 
+function getLogoBuffer() {
+  const candidatePaths = [
+    path.join(__dirname, "../../public/images/milkify-logo.png"),
+    path.join(process.cwd(), "public/images/milkify-logo.png"),
+    path.join(__dirname, "../../../milkify-next/public/images/milkify-logo.png"),
+    path.join(process.cwd(), "../milkify-next/public/images/milkify-logo.png"),
+  ];
+  for (const p of candidatePaths) {
+    try {
+      if (fs.existsSync(p)) {
+        return fs.readFileSync(p);
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
 function buildHtml(data, lang) {
   const { farmer, entries, summary, dateRange, adminShopName = "Milkify Dairy", filterStatus = "all", payment = {} } = data;
   const L = LABELS[lang] || LABELS.en;
@@ -121,9 +138,10 @@ function buildHtml(data, lang) {
 
   let logoBase64 = "";
   try {
-    const logoPath = path.join(__dirname, "../../../milkify-next/public/images/milkify-logo.png");
-    const logoData = fs.readFileSync(logoPath);
-    logoBase64 = `data:image/png;base64,${logoData.toString("base64")}`;
+    const logoBuf = getLogoBuffer();
+    if (logoBuf) {
+      logoBase64 = `data:image/png;base64,${logoBuf.toString("base64")}`;
+    }
   } catch (e) {}
 
   let fontBase64 = "";
@@ -242,6 +260,13 @@ function buildHtml(data, lang) {
       .sig-line { width: 42%; border-top: 1px dashed #444; margin-top: 20px; }
       
       .footer { margin-top: 10px; font-size: 8px; color: #444; text-align: center; }
+      .footer-tagline {
+        font-size: 8.5px;
+        font-weight: 800;
+        color: #166534;
+        margin: 3px 0 2px;
+        letter-spacing: 0.5px;
+      }
       .barcode {
         letter-spacing: 4px;
         font-family: monospace;
@@ -249,11 +274,25 @@ function buildHtml(data, lang) {
         font-size: 13px;
         margin-top: 4px;
       }
+      .watermark {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%) rotate(-32deg);
+        font-size: 40px;
+        font-weight: 900;
+        letter-spacing: 6px;
+        color: rgba(13, 79, 47, 0.045);
+        pointer-events: none;
+        z-index: 0;
+        user-select: none;
+      }
     </style>
   </head>
   <body>
-    <div class="center">
-      ${logoBase64 ? `<img src="${logoBase64}" width="42" style="margin-bottom:3px">` : ''}
+    <div class="watermark">MILKIFY</div>
+    <div class="center" style="position: relative; z-index: 1;">
+      ${logoBase64 ? `<div style="margin-bottom: 3px;"><img src="${logoBase64}" width="34" height="34" style="object-fit:contain; border-radius: 4px;" alt="Milkify"></div>` : ''}
       <div class="shop-name">${adminShopName.toUpperCase()}</div>
       <div class="title">${L.title}</div>
       <div class="subtitle">${L.slipSubtitle} • ${filterLabel}</div>
@@ -338,10 +377,10 @@ function buildHtml(data, lang) {
       <div class="sig-line"></div>
     </div>
     
-    <div class="footer">
+    <div class="footer" style="position: relative; z-index: 1;">
       <div class="barcode">|| | | ||| || ||| | |||</div>
+      <div class="footer-tagline">${L.tagline}</div>
       <div>${L.generated}: ${fmtDateTime()}</div>
-      <div>${L.footer}</div>
     </div>
   </body>
   </html>
@@ -506,12 +545,31 @@ function createPdfWithPdfKit(data, lang = "en") {
       doc.on("end", () => resolve(Buffer.concat(chunks)));
       doc.on("error", (err) => reject(err));
 
+      // ── Watermark: Subtle diagonal brand text in center background ──
+      doc.save();
+      const centerX = 226.77 / 2;
+      const centerY = docHeight / 2;
+      doc.rotate(-32, { origin: [centerX, centerY] });
+      doc.fontSize(34).font("Helvetica-Bold").fillColor("#0d4f2f", 0.045);
+      doc.text("MILKIFY", 0, centerY - 17, { width: 226.77, align: "center" });
+      doc.restore();
+
       const shopName = data.adminShopName || "Milkify Dairy";
 
+      // ── Brand Logo Header ──
+      const logoBuf = getLogoBuffer();
+      if (logoBuf) {
+        try {
+          const imgY = doc.y;
+          doc.image(logoBuf, (226.77 - 28) / 2, imgY, { width: 28, height: 28 });
+          doc.y = imgY + 31;
+        } catch (_) {}
+      }
+
       // ── Header ──
-      doc.fontSize(11).font("Helvetica-Bold").text(shopName.toUpperCase(), { align: "center" });
-      doc.fontSize(7).font("Helvetica").text("THERMAL MILK COLLECTION SLIP", { align: "center" });
-      doc.fontSize(6).fillColor("#555").text("POS 80mm Cycle Statement", { align: "center" });
+      doc.fontSize(10.5).font("Helvetica-Bold").fillColor("#000").text(shopName.toUpperCase(), { align: "center" });
+      doc.fontSize(7.5).font("Helvetica-Bold").text(L.title || "MILK COLLECTION STATEMENT", { align: "center" });
+      doc.fontSize(6).fillColor("#555").text(`${L.slipSubtitle || "Cooperative Billing Statement"} • ${filterStatus === 'paid' ? 'Paid Only' : filterStatus === 'unpaid' ? 'Unpaid Only' : 'All Entries'}`, { align: "center" });
       doc.moveDown(0.4);
 
       // Dash line
@@ -634,12 +692,13 @@ function createPdfWithPdfKit(data, lang = "en") {
       doc.y = lineY + 6;
 
       // ── Barcode & Footer ──
-      doc.fontSize(7).font("Helvetica-Bold").text("|| | | ||| || ||| | |||", 8, doc.y, { width: 210, align: "center" });
+      doc.fontSize(7).font("Helvetica-Bold").fillColor("#000").text("|| | | ||| || ||| | |||", 8, doc.y, { width: 210, align: "center" });
+      doc.moveDown(0.2);
+      doc.fontSize(6.5).font("Helvetica-Bold").fillColor("#166534");
+      doc.text("Milkify — Make Dairy Digital", 8, doc.y, { width: 210, align: "center" });
       doc.moveDown(0.2);
       doc.fontSize(5.5).font("Helvetica").fillColor("#555");
-      doc.text(`Generated: ${fmtDateTime()}`, 8, doc.y, { width: 210, align: "center" });
-      doc.text("Milkify Dairy - POS Thermal Slip", 8, doc.y, { width: 210, align: "center" });
-      doc.text("Milkify Dairy - System Generated POS Thermal Slip", { align: "center" });
+      doc.text(`${L.generated || "Generated"}: ${fmtDateTime()}`, 8, doc.y, { width: 210, align: "center" });
 
       doc.end();
     } catch (err) {
@@ -694,3 +753,6 @@ exports.generateBillingPdf = async (data, res, lang = "en") => {
 exports.generateBillingPdfBuffer = async (data, lang = "en") => {
   return createPdfBuffer(data, lang);
 };
+
+exports.createPdfWithPdfKit = createPdfWithPdfKit;
+exports.buildHtml = buildHtml;

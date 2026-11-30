@@ -23,8 +23,8 @@ import { formatIndianDate, formatRupees } from "@/lib/utils";
 
 const languageText = {
   en: {
-    title: "Thermal Billing Slip",
-    subtitle: "80mm POS Milk Collection Statement",
+    title: "Milk Collection Statement",
+    subtitle: "Cooperative Billing Statement",
     date: "Date",
     liters: "Liters",
     fat: "FAT",
@@ -42,10 +42,11 @@ const languageText = {
     unpaidFilter: "Unpaid Only",
     paidFilter: "Paid Only",
     downloadPdf: "Download PDF Slip",
+    tagline: "Milkify — Make Dairy Digital",
   },
   hi: {
-    title: "थर्मल बिलिंग पर्ची",
-    subtitle: "80mm पीओएस दूध संकलन विवरण",
+    title: "दूध संकलन विवरण",
+    subtitle: "डेयरी बिलिंग विवरण",
     date: "तारीख",
     liters: "लीटर",
     fat: "फैट",
@@ -63,10 +64,11 @@ const languageText = {
     unpaidFilter: "केवल बाकी",
     paidFilter: "केवल चुकता",
     downloadPdf: "पीडीएफ स्लिप डाउनलोड",
+    tagline: "Milkify — Make Dairy Digital",
   },
   mr: {
-    title: "थर्मल बिलिंग पावती",
-    subtitle: "80mm POS दूध संकलन पावती",
+    title: "दूध संकलन पावती",
+    subtitle: "डेअरी बिलिंग गोषवारा",
     date: "तारीख",
     liters: "लिटर",
     fat: "फॅट",
@@ -84,6 +86,7 @@ const languageText = {
     unpaidFilter: "फक्त बाकी नोंदी",
     paidFilter: "फक्त चुकता नोंदी",
     downloadPdf: "PDF स्लिप डाउनलोड",
+    tagline: "Milkify — Make Dairy Digital",
   },
 };
 
@@ -411,7 +414,7 @@ export default function BillingSlipModal({ slipData, isOpen, onClose, initialLan
                 className="h-8 px-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl gap-1.5 shadow-sm text-xs"
                 onClick={() => setShowLangPicker(true)}
                 disabled={pdfLoading}
-                title="Download Dedicated 80mm Thermal Slip PDF"
+                title="Download Milk Collection Statement PDF"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>{pdfLoading ? "Generating..." : "PDF Slip"}</span>
@@ -441,7 +444,7 @@ export default function BillingSlipModal({ slipData, isOpen, onClose, initialLan
                 className="h-8 px-2.5 font-bold rounded-xl gap-1.5 border-blue-200 dark:border-blue-900 text-blue-600 dark:text-blue-400 text-xs hidden sm:flex"
                 onClick={() => setShowEmailPicker(true)}
                 disabled={emailLoading}
-                title="Email Thermal Slip PDF"
+                title="Email Statement PDF"
               >
                 <Mail className="h-3.5 w-3.5" />
                 <span>{emailLoading ? "..." : "Email"}</span>
@@ -454,7 +457,7 @@ export default function BillingSlipModal({ slipData, isOpen, onClose, initialLan
               variant="outline"
               className="h-8 px-3 font-bold rounded-xl gap-1.5 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 text-xs flex"
               onClick={handleShareThermalSlip}
-              title="Share Thermal Slip via WhatsApp / Web Share"
+              title="Share Statement via WhatsApp / Web Share"
             >
               <Share2 className="h-3.5 w-3.5" />
               <span>Share Slip</span>
@@ -675,11 +678,14 @@ export default function BillingSlipModal({ slipData, isOpen, onClose, initialLan
 
         {/* ── Compact Sticky Footer Bar ──────────────────────────────────── */}
         <footer className="bg-slate-50/90 dark:bg-slate-850/90 px-4 sm:px-6 py-2.5 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-4 text-xs font-bold text-slate-600 dark:text-slate-300">
+          <div className="flex items-center gap-3 sm:gap-4 text-xs font-bold text-slate-600 dark:text-slate-300">
             <span>Showing: <strong className="text-slate-900 dark:text-white">{filteredEntries.length} of {totalCount}</strong></span>
             <span>Volume: <strong className="text-blue-600 dark:text-blue-400">{activeMetrics.totalLiters.toFixed(2)} L</strong></span>
             <span>
               Net Due: <strong className="text-emerald-600 dark:text-emerald-400 text-sm">{formatRupees(unpaidTotalAmount)}</strong>
+            </span>
+            <span className="hidden md:inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100/70 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60">
+              {t.tagline || "Milkify — Make Dairy Digital"}
             </span>
           </div>
 
@@ -689,7 +695,7 @@ export default function BillingSlipModal({ slipData, isOpen, onClose, initialLan
               className="h-8 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm flex items-center gap-1.5"
               onClick={() => handleDownloadPdf(language)}
               disabled={pdfLoading}
-              title="Download 80mm Thermal Slip PDF"
+              title="Download Milk Collection Statement PDF"
             >
               <Download className="h-3.5 w-3.5" /> {pdfLoading ? "Generating..." : t.downloadPdf}
             </Button>
