@@ -519,18 +519,25 @@ function createPdfWithPdfKit(data, lang = "en") {
       doc.moveDown(0.4);
 
       // ── Farmer Metadata ──
-      doc.fillColor("#000").fontSize(6.5).font("Helvetica");
-      doc.text(`Farmer: ${farmer.name || "-"}`);
-      if (farmer.memberId) doc.text(`Member ID: #${farmer.memberId}`);
-      if (farmer.mobile) doc.text(`Mobile: ${farmer.mobile}`);
-      if (farmer.village) doc.text(`Village: ${farmer.village}`);
-      doc.text(`Period: ${fmtDate(dateRange.startDate)} to ${fmtDate(dateRange.endDate)}`);
-      doc.text(`View: ${filterStatus === 'paid' ? 'Paid Only' : filterStatus === 'unpaid' ? 'Unpaid Only' : 'All Entries'}`);
-      doc.moveDown(0.4);
+      const drawInfoLine = (label, val) => {
+        const y = doc.y;
+        doc.font("Helvetica-Bold").text(label, 8, y, { width: 50, align: "left" });
+        doc.font("Helvetica").text(val, 58, y, { width: 160, align: "left" });
+        doc.moveDown(0.2);
+      };
+
+      doc.fillColor("#000").fontSize(6.5);
+      drawInfoLine("Farmer:", farmer.name || "-");
+      if (farmer.memberId) drawInfoLine("Member ID:", `#${farmer.memberId}`);
+      if (farmer.mobile) drawInfoLine("Mobile:", farmer.mobile);
+      if (farmer.village) drawInfoLine("Village:", farmer.village);
+      drawInfoLine("Period:", `${fmtDate(dateRange.startDate)} to ${fmtDate(dateRange.endDate)}`);
+      drawInfoLine("View:", filterStatus === 'paid' ? 'Paid Only' : filterStatus === 'unpaid' ? 'Unpaid Only' : 'All Entries');
+      doc.moveDown(0.3);
 
       // Dash line
-      doc.strokeColor("#888").lineWidth(0.5).dash(3, { space: 2 }).moveTo(8, doc.y).lineTo(218, doc.y).stroke().undash();
-      doc.moveDown(0.4);
+      doc.strokeColor("#000").lineWidth(0.8).dash(3, { space: 2 }).moveTo(8, doc.y).lineTo(218, doc.y).stroke().undash();
+      doc.moveDown(0.3);
 
       // ── Table Header ──
       const headerY = doc.y;
@@ -545,7 +552,7 @@ function createPdfWithPdfKit(data, lang = "en") {
       doc.text("St", 188, headerY, { width: 22, align: "center" });
       doc.moveDown(0.3);
 
-      doc.strokeColor("#ccc").lineWidth(0.5).moveTo(8, doc.y).lineTo(218, doc.y).stroke();
+      doc.strokeColor("#000").lineWidth(0.5).moveTo(8, doc.y).lineTo(218, doc.y).stroke();
       doc.moveDown(0.3);
 
       // ── Table Rows ──
@@ -573,46 +580,65 @@ function createPdfWithPdfKit(data, lang = "en") {
       });
 
       // Dash line
-      doc.strokeColor("#888").lineWidth(0.5).dash(3, { space: 2 }).moveTo(8, doc.y).lineTo(218, doc.y).stroke().undash();
-      doc.moveDown(0.4);
+      doc.strokeColor("#000").lineWidth(0.8).dash(3, { space: 2 }).moveTo(8, doc.y).lineTo(218, doc.y).stroke().undash();
+      doc.moveDown(0.3);
 
       // ── Summary Box ──
       const avgRate = Number(summary.totalLiters || 0) > 0 ? (Number(summary.totalAmount || 0) / Number(summary.totalLiters || 1)) : 0;
-      doc.font("Helvetica").fontSize(6.5);
-      doc.text(`Total Quantity: ${Number(summary.totalLiters || 0).toFixed(2)} L`);
-      doc.text(`Avg FAT / SNF: ${Number(summary.avgFat || 0).toFixed(1)}% / ${Number(summary.avgSnf || 0).toFixed(1)}`);
-      doc.text(`Avg Rate / Ltr: Rs. ${avgRate.toFixed(2)}`);
-      doc.moveDown(0.3);
+      const drawSummaryLine = (label, val, isBold = false) => {
+        const y = doc.y;
+        doc.font(isBold ? "Helvetica-Bold" : "Helvetica").fontSize(6.5);
+        doc.text(label, 8, y, { width: 110, align: "left" });
+        doc.text(val, 118, y, { width: 100, align: "right" });
+        doc.moveDown(0.25);
+      };
 
-      doc.font("Helvetica-Bold");
-      doc.text(`Gross Bill Total: Rs. ${Number(summary.totalAmount || 0).toFixed(2)}`);
-      doc.text(`Paid Amount: Rs. ${paidAmt.toFixed(2)}`);
-      doc.text(`Balance Payable: Rs. ${unpaidAmt.toFixed(2)}`);
+      drawSummaryLine("Total Quantity:", `${Number(summary.totalLiters || 0).toFixed(2)} L`);
+      drawSummaryLine("Avg FAT / SNF:", `${Number(summary.avgFat || 0).toFixed(1)}% / ${Number(summary.avgSnf || 0).toFixed(1)}`);
+      drawSummaryLine("Avg Rate / Ltr:", `Rs. ${avgRate.toFixed(2)}`);
+      doc.moveDown(0.2);
+
+      drawSummaryLine("Gross Bill Total:", `Rs. ${Number(summary.totalAmount || 0).toFixed(2)}`, true);
+      drawSummaryLine("Paid Amount:", `Rs. ${paidAmt.toFixed(2)}`, true);
+      drawSummaryLine("Balance Payable:", `Rs. ${unpaidAmt.toFixed(2)}`, true);
       doc.moveDown(0.4);
 
       // ── Net Payable Highlight Box ──
-      doc.strokeColor("#000").lineWidth(1).rect(8, doc.y, 210, 16).stroke();
-      const netBoxY = doc.y + 3.5;
-      doc.fontSize(7.5).font("Helvetica-Bold").text("NET PAYABLE", 12, netBoxY);
-      doc.text(`Rs. ${(filterStatus === 'paid' ? paidAmt : unpaidAmt).toFixed(2)}`, 108, netBoxY, { width: 104, align: "right" });
-      doc.moveDown(1.2);
+      const boxY = doc.y;
+      doc.fillColor("#000").rect(8, boxY, 210, 16).fill();
+      const netTextY = boxY + 4.5;
+      doc.fillColor("#fff").fontSize(7.5).font("Helvetica-Bold");
+      doc.text("NET PAYABLE", 14, netTextY, { width: 90, align: "left" });
+      doc.text(`Rs. ${(filterStatus === 'paid' ? paidAmt : unpaidAmt).toFixed(2)}`, 104, netTextY, { width: 108, align: "right" });
+      doc.fillColor("#000");
+      doc.y = boxY + 20;
 
       // ── Stamp ──
-      doc.fontSize(7).font("Helvetica-Bold").fillColor(isPaidAll ? "#137333" : "#b06000");
       const stampText = isPaidAll ? "*** FULLY PAID / ALL PAID ***" : (isPartial ? "*** PARTIALLY PAID ***" : "*** BALANCE DUE / UNPAID ***");
-      doc.text(stampText, { align: "center" });
-      doc.moveDown(0.8);
+      const stampBoxY = doc.y + 4;
+      doc.strokeColor(isPaidAll ? "#137333" : "#b06000").lineWidth(0.8).dash(2, { space: 2 }).rect(20, stampBoxY, 186, 15).stroke().undash();
+      doc.fillColor(isPaidAll ? "#137333" : "#b06000").fontSize(6.5).font("Helvetica-Bold");
+      doc.text(stampText, 20, stampBoxY + 4, { width: 186, align: "center" });
+      doc.fillColor("#000");
+      doc.y = stampBoxY + 20;
 
       // ── Signatures ──
-      const sigY = doc.y;
+      const sigY = doc.y + 6;
       doc.fontSize(6).font("Helvetica").fillColor("#000");
-      doc.text("Farmer Sign", 12, sigY);
-      doc.text("Authorized Sign", 136, sigY, { width: 74, align: "right" });
-      doc.moveDown(1);
+      doc.text("Farmer Sign", 14, sigY, { width: 80, align: "left" });
+      doc.text("Authorized Sign", 132, sigY, { width: 80, align: "right" });
 
-      // ── Footer ──
-      doc.fontSize(5.5).font("Helvetica").fillColor("#666");
-      doc.text(`Generated: ${fmtDateTime()}`, { align: "center" });
+      const lineY = sigY + 12;
+      doc.strokeColor("#888").lineWidth(0.5).moveTo(14, lineY).lineTo(80, lineY).stroke();
+      doc.moveTo(146, lineY).lineTo(212, lineY).stroke();
+      doc.y = lineY + 6;
+
+      // ── Barcode & Footer ──
+      doc.fontSize(7).font("Helvetica-Bold").text("|| | | ||| || ||| | |||", 8, doc.y, { width: 210, align: "center" });
+      doc.moveDown(0.2);
+      doc.fontSize(5.5).font("Helvetica").fillColor("#555");
+      doc.text(`Generated: ${fmtDateTime()}`, 8, doc.y, { width: 210, align: "center" });
+      doc.text("Milkify Dairy - POS Thermal Slip", 8, doc.y, { width: 210, align: "center" });
       doc.text("Milkify Dairy - System Generated POS Thermal Slip", { align: "center" });
 
       doc.end();
