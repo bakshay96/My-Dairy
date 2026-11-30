@@ -20,14 +20,29 @@ const {
 } = require("../utils/billingEmailTemplate");
 const { transporter } = require("../connection/mailConnection");
 
-function getDefaultLastTenDayRange() {
-  const end = new Date();
-  end.setHours(23, 59, 59, 999);
+function getDefaultLastTenDayRange(inputDate = new Date()) {
+  const d = new Date(inputDate);
+  const day = d.getDate();
+  const year = d.getFullYear();
+  const month = d.getMonth();
 
-  const start = new Date(end);
-  // Inclusive range: today + previous 9 days = 10 days
-  start.setDate(start.getDate() - 9);
-  start.setHours(0, 0, 0, 0);
+  let startDay = 1;
+  let endDay = 10;
+
+  if (day <= 10) {
+    startDay = 1;
+    endDay = 10;
+  } else if (day <= 20) {
+    startDay = 11;
+    endDay = 20;
+  } else {
+    startDay = 21;
+    // Last day of month
+    endDay = new Date(year, month + 1, 0).getDate();
+  }
+
+  const start = new Date(year, month, startDay, 0, 0, 0, 0);
+  const end = new Date(year, month, endDay, 23, 59, 59, 999);
 
   return { start, end };
 }

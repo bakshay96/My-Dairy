@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "nodemon app.js",
     "start": "node app.js",
-    "build": "npm install"
+    "build": "npm install && npx puppeteer browsers install chrome"
   },
   "keywords": [],
   "author": "",
@@ -34,6 +34,7 @@
     "openai": "^6.37.0",
     "pdfkit": "^0.18.0",
     "pdfkit-table": "^0.1.99",
+    "puppeteer": "^24.43.1",
     "puppeteer-core": "^24.42.0",
     "razorpay": "^2.9.2",
     "socket.io": "^4.8.3"

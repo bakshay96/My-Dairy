@@ -3,7 +3,12 @@
  * Uses puppeteer-core + MS Edge to generate 100% accurate, perfect PDFs 
  * with full complex text layout (ligatures, conjuncts) for Marathi and Hindi.
  */
-const puppeteer = require("puppeteer-core");
+let puppeteer;
+try {
+  puppeteer = require("puppeteer");
+} catch (_) {
+  puppeteer = require("puppeteer-core");
+}
 const path = require("path");
 const fs = require("fs");
 const PDFDocument = require("pdfkit");
@@ -364,14 +369,69 @@ const POSSIBLE_BROWSER_PATHS = [
   "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
 ].filter(Boolean);
 
+function searchChromeBinary(dir) {
+  try {
+    if (!fs.existsSync(dir)) return null;
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        const found = searchChromeBinary(fullPath);
+        if (found) return found;
+      } else if (entry.isFile()) {
+        const lower = entry.name.toLowerCase();
+        if (lower === "chrome" || lower === "chrome.exe" || lower === "msedge.exe") {
+          return fullPath;
+        }
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
 function findBrowserPath() {
+  // 1. First priority: Check puppeteer's own managed browser binary
+  try {
+    if (puppeteer && typeof puppeteer.executablePath === "function") {
+      const pPath = puppeteer.executablePath();
+      if (pPath && fs.existsSync(pPath)) {
+        return pPath;
+      }
+    }
+  } catch (_) {}
+
+  // 2. Environment variables (Render, Heroku, Docker)
+  if (process.env.PUPPETEER_EXECUTABLE_PATH && fs.existsSync(process.env.PUPPETEER_EXECUTABLE_PATH)) {
+    return process.env.PUPPETEER_EXECUTABLE_PATH;
+  }
+  if (process.env.CHROME_BIN && fs.existsSync(process.env.CHROME_BIN)) {
+    return process.env.CHROME_BIN;
+  }
+
+  // 3. Scan candidate OS paths
   for (const candidate of POSSIBLE_BROWSER_PATHS) {
     try {
-      if (fs.existsSync(candidate)) {
+      if (candidate && fs.existsSync(candidate)) {
         return candidate;
       }
     } catch (_) {}
   }
+
+  // 4. Scan Linux cache directories (Render.com /opt/render/.cache/puppeteer or ~/.cache/puppeteer)
+  const candidateCacheDirs = [
+    path.join(process.env.HOME || "", ".cache", "puppeteer"),
+    "/opt/render/.cache/puppeteer",
+    "/home/render/.cache/puppeteer",
+    path.join(process.cwd(), ".cache", "puppeteer"),
+  ];
+
+  for (const cDir of candidateCacheDirs) {
+    if (fs.existsSync(cDir)) {
+      const found = searchChromeBinary(cDir);
+      if (found) return found;
+    }
+  }
+
   return null;
 }
 
@@ -432,13 +492,13 @@ function createPdfWithPdfKit(data, lang = "en") {
       const isPartial = payment.status === "partial";
 
       // Calculate dynamic receipt height based on entry count
-      const baseHeight = 360;
-      const entriesHeight = Math.max(entries.length * 16, 40);
-      const docHeight = Math.min(Math.max(baseHeight + entriesHeight, 500), 2400);
+      const baseHeight = 320;
+      const entriesHeight = Math.max(entries.length * 15, 30);
+      const docHeight = Math.max(baseHeight + entriesHeight, 400);
 
       const doc = new PDFDocument({
         size: [226.77, docHeight], // 80mm width standard
-        margins: { top: 12, bottom: 12, left: 10, right: 10 },
+        margins: { top: 10, bottom: 10, left: 8, right: 8 },
       });
 
       const chunks = [];
@@ -455,7 +515,7 @@ function createPdfWithPdfKit(data, lang = "en") {
       doc.moveDown(0.4);
 
       // Dash line
-      doc.strokeColor("#888").lineWidth(0.5).dash(3, { space: 2 }).moveTo(10, doc.y).lineTo(216, doc.y).stroke().undash();
+      doc.strokeColor("#888").lineWidth(0.5).dash(3, { space: 2 }).moveTo(8, doc.y).lineTo(218, doc.y).stroke().undash();
       doc.moveDown(0.4);
 
       // ── Farmer Metadata ──
@@ -469,23 +529,23 @@ function createPdfWithPdfKit(data, lang = "en") {
       doc.moveDown(0.4);
 
       // Dash line
-      doc.strokeColor("#888").lineWidth(0.5).dash(3, { space: 2 }).moveTo(10, doc.y).lineTo(216, doc.y).stroke().undash();
+      doc.strokeColor("#888").lineWidth(0.5).dash(3, { space: 2 }).moveTo(8, doc.y).lineTo(218, doc.y).stroke().undash();
       doc.moveDown(0.4);
 
       // ── Table Header ──
       const headerY = doc.y;
       doc.font("Helvetica-Bold").fontSize(6);
-      doc.text("Date", 10, headerY, { width: 35 });
-      doc.text("S", 45, headerY, { width: 12 });
-      doc.text("Cat", 58, headerY, { width: 22 });
-      doc.text("Ltr", 82, headerY, { width: 24, align: "right" });
-      doc.text("FAT", 108, headerY, { width: 22, align: "right" });
-      doc.text("SNF", 132, headerY, { width: 22, align: "right" });
-      doc.text("Amt(Rs)", 156, headerY, { width: 34, align: "right" });
-      doc.text("St", 192, headerY, { width: 22, align: "center" });
+      doc.text("Date", 8, headerY, { width: 38, align: "left" });
+      doc.text("S", 46, headerY, { width: 12, align: "center" });
+      doc.text("Cat", 58, headerY, { width: 22, align: "center" });
+      doc.text("Ltr", 80, headerY, { width: 26, align: "right" });
+      doc.text("FAT", 106, headerY, { width: 24, align: "right" });
+      doc.text("SNF", 130, headerY, { width: 24, align: "right" });
+      doc.text("Amt(Rs)", 154, headerY, { width: 34, align: "right" });
+      doc.text("St", 188, headerY, { width: 22, align: "center" });
       doc.moveDown(0.3);
 
-      doc.strokeColor("#ccc").lineWidth(0.5).moveTo(10, doc.y).lineTo(216, doc.y).stroke();
+      doc.strokeColor("#ccc").lineWidth(0.5).moveTo(8, doc.y).lineTo(218, doc.y).stroke();
       doc.moveDown(0.3);
 
       // ── Table Rows ──
@@ -501,19 +561,19 @@ function createPdfWithPdfKit(data, lang = "en") {
         const amt = Number(e.calculatedAmount || 0).toFixed(0);
         const st = e.paymentStatus === "paid" ? "PAID" : "UNPD";
 
-        doc.text(dStr, 10, rowY, { width: 35 });
-        doc.text(shiftCode, 45, rowY, { width: 12 });
-        doc.text(catCode, 58, rowY, { width: 22 });
-        doc.text(ltr, 82, rowY, { width: 24, align: "right" });
-        doc.text(fat, 108, rowY, { width: 22, align: "right" });
-        doc.text(snf, 132, rowY, { width: 22, align: "right" });
-        doc.text(amt, 156, rowY, { width: 34, align: "right" });
-        doc.text(st, 192, rowY, { width: 22, align: "center" });
+        doc.text(dStr, 8, rowY, { width: 38, align: "left" });
+        doc.text(shiftCode, 46, rowY, { width: 12, align: "center" });
+        doc.text(catCode, 58, rowY, { width: 22, align: "center" });
+        doc.text(ltr, 80, rowY, { width: 26, align: "right" });
+        doc.text(fat, 106, rowY, { width: 24, align: "right" });
+        doc.text(snf, 130, rowY, { width: 24, align: "right" });
+        doc.text(amt, 154, rowY, { width: 34, align: "right" });
+        doc.text(st, 188, rowY, { width: 22, align: "center" });
         doc.moveDown(0.3);
       });
 
       // Dash line
-      doc.strokeColor("#888").lineWidth(0.5).dash(3, { space: 2 }).moveTo(10, doc.y).lineTo(216, doc.y).stroke().undash();
+      doc.strokeColor("#888").lineWidth(0.5).dash(3, { space: 2 }).moveTo(8, doc.y).lineTo(218, doc.y).stroke().undash();
       doc.moveDown(0.4);
 
       // ── Summary Box ──
@@ -531,10 +591,10 @@ function createPdfWithPdfKit(data, lang = "en") {
       doc.moveDown(0.4);
 
       // ── Net Payable Highlight Box ──
-      doc.strokeColor("#000").lineWidth(1).rect(10, doc.y, 206, 16).stroke();
+      doc.strokeColor("#000").lineWidth(1).rect(8, doc.y, 210, 16).stroke();
       const netBoxY = doc.y + 3.5;
-      doc.fontSize(7.5).font("Helvetica-Bold").text("NET PAYABLE", 14, netBoxY);
-      doc.text(`Rs. ${(filterStatus === 'paid' ? paidAmt : unpaidAmt).toFixed(2)}`, 110, netBoxY, { width: 100, align: "right" });
+      doc.fontSize(7.5).font("Helvetica-Bold").text("NET PAYABLE", 12, netBoxY);
+      doc.text(`Rs. ${(filterStatus === 'paid' ? paidAmt : unpaidAmt).toFixed(2)}`, 108, netBoxY, { width: 104, align: "right" });
       doc.moveDown(1.2);
 
       // ── Stamp ──
@@ -546,8 +606,8 @@ function createPdfWithPdfKit(data, lang = "en") {
       // ── Signatures ──
       const sigY = doc.y;
       doc.fontSize(6).font("Helvetica").fillColor("#000");
-      doc.text("Farmer Sign", 14, sigY);
-      doc.text("Authorized Sign", 140, sigY, { width: 70, align: "right" });
+      doc.text("Farmer Sign", 12, sigY);
+      doc.text("Authorized Sign", 136, sigY, { width: 74, align: "right" });
       doc.moveDown(1);
 
       // ── Footer ──
