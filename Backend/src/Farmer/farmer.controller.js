@@ -1,5 +1,14 @@
+const mongoose = require("mongoose");
 const { farmerModel } = require("./farmer.model");
 const { MilkModel } = require("../Milk/milk.model");
+
+// Helper to reliably match adminId whether stored as ObjectId or string
+function getAdminMatch(req) {
+  const rawAdminId = req.admin?._id || req.admin?.id || req.adminId;
+  if (!rawAdminId) return null;
+  const adminIdObj = mongoose.Types.ObjectId.isValid(rawAdminId) ? new mongoose.Types.ObjectId(rawAdminId) : null;
+  return adminIdObj ? { $in: [rawAdminId, String(rawAdminId), adminIdObj] } : rawAdminId;
+}
 
 // ─── Create Farmer ────────────────────────────────────────────────────────────
 exports.createFarmer = async (req, res) => {
@@ -59,7 +68,8 @@ exports.createFarmer = async (req, res) => {
 // ─── Get All Farmers (no pagination) ─────────────────────────────────────────
 exports.getAllFarmer = async (req, res) => {
   try {
-    const farmers = await farmerModel.find({ adminId: req.admin.id }).lean();
+    const adminMatch = getAdminMatch(req);
+    const farmers = await farmerModel.find({ adminId: adminMatch }).sort({ createdAt: -1 }).lean();
 
     // Determine current shift based on IST
     const istHour = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" })).getHours();
@@ -74,7 +84,7 @@ exports.getAllFarmer = async (req, res) => {
 
     // Find all milk submissions for today
     const todaySubmissions = await MilkModel.find({
-      adminId: req.admin.id,
+      adminId: adminMatch,
       createdAt: { $gte: startOfTodayUTC }
     }).select('farmerId shift').lean();
 
@@ -104,18 +114,19 @@ exports.getAllFarmer = async (req, res) => {
 // ─── Get All Farmers (with pagination) ───────────────────────────────────────
 exports.getAllFarmerWithPagination = async (req, res) => {
   try {
+    const adminMatch = getAdminMatch(req);
     const page = parseInt(req.query.page) || 1;
     const pageSize = parseInt(req.query.pageSize) || 10;
     const _sort = req.query._sort || "desc";
     const skip = (page - 1) * pageSize;
 
     const farmers = await farmerModel
-      .find({ adminId: req.admin.id })
+      .find({ adminId: adminMatch })
       .skip(skip)
       .limit(pageSize)
       .sort({ createdAt: _sort });
 
-    const totalEntries = await farmerModel.countDocuments({ adminId: req.admin.id });
+    const totalEntries = await farmerModel.countDocuments({ adminId: adminMatch });
     const totalPages = Math.ceil(totalEntries / pageSize);
 
     return res.status(200).json({
@@ -133,10 +144,11 @@ exports.getAllFarmerWithPagination = async (req, res) => {
 // ─── Get Single Farmer ────────────────────────────────────────────────────────
 exports.getSingleFarmer = async (req, res) => {
   try {
+    const adminMatch = getAdminMatch(req);
     const { id } = req.params;
 
     const farmer = await farmerModel.findOne({
-      adminId: req.admin.id,
+      adminId: adminMatch,
       _id: id,
     });
 

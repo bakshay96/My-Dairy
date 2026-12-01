@@ -39,6 +39,15 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   ChevronRight,
+  ChevronLeft,
+  ChevronDown,
+  ChevronUp,
+  Download,
+  Check,
+  Sparkles,
+  Tag,
+  Users,
+  ShoppingCart,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
@@ -76,6 +85,12 @@ export default function DairyAdminStorePage() {
   const [profile, setProfile] = useState(null);
   const [profileSaving, setProfileSaving] = useState(false);
 
+  // Public Storefront QR Code & Standee State
+  const [qrCodeDataUrl, setQrCodeDataUrl] = useState("");
+  const [isQrStandeeOpen, setIsQrStandeeOpen] = useState(false);
+  const [copiedStoreLink, setCopiedStoreLink] = useState(false);
+  const [copiedStoreId, setCopiedStoreId] = useState(false);
+
   // Inventory Products
   const [products, setProducts] = useState([]);
   const [productCategoryFilter, setProductCategoryFilter] = useState("all");
@@ -93,6 +108,8 @@ export default function DairyAdminStorePage() {
     barcode: "",
     price: 60,
     mrp: 65,
+    costPrice: 50,
+    minSellingPrice: 55,
     stockQuantity: 50,
     minStockAlert: 10,
     unit: "liter",
@@ -131,33 +148,64 @@ export default function DairyAdminStorePage() {
 
   // Coupons State
   const [coupons, setCoupons] = useState([]);
+  const [couponsMetrics, setCouponsMetrics] = useState({ totalCoupons: 0, activeCoupons: 0, totalTimesUsed: 0, totalDiscountDisbursed: 0 });
   const [couponsLoading, setCouponsLoading] = useState(false);
   const [isCouponModalOpen, setIsCouponModalOpen] = useState(false);
+  const [editingCouponId, setEditingCouponId] = useState(null);
   const [couponSubmitting, setCouponSubmitting] = useState(false);
+  const [couponChannelFilter, setCouponChannelFilter] = useState("all");
+  const [couponAudienceFilter, setCouponAudienceFilter] = useState("all");
+  const [couponProductSearch, setCouponProductSearch] = useState("");
   const [couponForm, setCouponForm] = useState({
     code: "",
     title: "",
+    description: "",
+    badgeText: "SPECIAL OFFER",
+    channel: "both",
+    productScope: "all_products",
+    applicableProductIds: [],
+    applicableCategories: ["dairy"],
+    targetAudience: "all",
+    dormantDaysThreshold: 7,
+    minLifetimeSpend: 1000,
+    protectMinSellingPrice: true,
     discountType: "fixed",
     discountValue: 50,
     minOrderValue: 200,
     maxDiscountAmount: 100,
+    startDate: "",
     validTill: "",
     usageLimit: 100,
+    usageLimitPerUser: 1,
   });
 
   // POS Walk-in Counter Cart State
   const [posCart, setPosCart] = useState([]);
+  const [isPosCartOpen, setIsPosCartOpen] = useState(false);
   const [posCategory, setPosCategory] = useState("all");
   const [posSearchTerm, setPosSearchTerm] = useState("");
   const [posCustomerName, setPosCustomerName] = useState("Walk-in Customer");
   const [posCustomerPhone, setPosCustomerPhone] = useState("");
   const [posPaymentMethod, setPosPaymentMethod] = useState("cash_counter");
   const [posDiscount, setPosDiscount] = useState(0);
-  const [posApplyTax, setPosApplyTax] = useState(false);
+  const [posVoucherCode, setPosVoucherCode] = useState("");
+  const [posPromoInput, setPosPromoInput] = useState("");
+  const [posPromoValidating, setPosPromoValidating] = useState(false);
+  const [posPromoMessage, setPosPromoMessage] = useState("");
+  const [posPromoError, setPosPromoError] = useState("");
+  const [isPosOfferDropdownOpen, setIsPosOfferDropdownOpen] = useState(false);
+  const [posAppliedOfferMeta, setPosAppliedOfferMeta] = useState(null);
+  const [posApplyTax, setPosApplyTax] = useState(true);
   const [posTaxRate, setPosTaxRate] = useState(5);
   const [posGstNumber, setPosGstNumber] = useState("");
   const [posSubmitting, setPosSubmitting] = useState(false);
   const [posGeneratedBill, setPosGeneratedBill] = useState(null);
+
+  // POS Farmer Milk Adjustment State
+  const [posFarmerQuery, setPosFarmerQuery] = useState("");
+  const [posFarmerData, setPosFarmerData] = useState(null);
+  const [posFarmerLoading, setPosFarmerLoading] = useState(false);
+  const [posFarmerError, setPosFarmerError] = useState("");
 
   // Initial Data Fetch
   const fetchAllStoreData = async () => {
@@ -174,6 +222,11 @@ export default function DairyAdminStorePage() {
         if (profileRes.data.profile.gstNumber) {
           setPosGstNumber(profileRes.data.profile.gstNumber);
         }
+      }
+      if (profileRes.data?.qrCodeDataUrl) {
+        setQrCodeDataUrl(profileRes.data.qrCodeDataUrl);
+      } else {
+        fetchStoreQrCode();
       }
       if (productsRes.data?.products) {
         setProducts(productsRes.data.products);
@@ -197,6 +250,220 @@ export default function DairyAdminStorePage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  // Fetch Store QR Code from Backend
+  const fetchStoreQrCode = async () => {
+    try {
+      const origin = typeof window !== "undefined" ? window.location.origin : "";
+      const res = await api.get(`/store/admin/qrcode?origin=${encodeURIComponent(origin)}`);
+      if (res.data?.qrCodeDataUrl) {
+        setQrCodeDataUrl(res.data.qrCodeDataUrl);
+      }
+      if (res.data?.publicStoreId) {
+        setProfile((prev) => (prev ? { ...prev, publicStoreId: res.data.publicStoreId } : prev));
+      }
+    } catch (e) {
+      console.warn("Could not load QR code:", e.message);
+    }
+  };
+
+  const handleDownloadQrCode = () => {
+    try {
+      const storeCode = profile?.publicStoreId || profile?.slug || "outlet";
+      if (qrCodeDataUrl) {
+        const link = document.createElement("a");
+        link.href = qrCodeDataUrl;
+        link.download = `store-qr-${storeCode}.png`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        toast.success("QR Code downloaded as PNG!");
+        return;
+      }
+      const origin = typeof window !== "undefined" ? window.location.origin : "";
+      window.open(`/api/store/admin/qrcode?format=png&download=true&origin=${encodeURIComponent(origin)}`, "_blank");
+      toast.success("Downloading QR Code PNG...");
+    } catch (err) {
+      toast.error(err?.message || "Failed to download QR Code");
+    }
+  };
+
+  const handlePrintStandee = () => {
+    const printWindow = window.open("", "_blank", "width=600,height=850");
+    if (!printWindow) {
+      toast.error("Please allow popups to print the counter standee");
+      return;
+    }
+    const storeName = profile?.storeName || adminProfileForm.shopName || "Farm Fresh Dairy";
+    const village = profile?.village || adminProfileForm.village || "Main Village";
+    const phone = profile?.phone || adminProfileForm.mobile || "";
+    const storeId = profile?.publicStoreId || `STORE-${(adminUser?._id || user?._id || "").toString().slice(-6).toUpperCase()}`;
+    const storeUrl = `${typeof window !== "undefined" ? window.location.origin : ""}/store/${profile?.slug || ""}`;
+
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>${storeName} - Counter Standee</title>
+          <meta charset="utf-8" />
+          <style>
+            @page {
+              size: A5 portrait;
+              margin: 8mm;
+            }
+            body {
+              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+              margin: 0;
+              padding: 16px;
+              background: #f8fafc;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              color: #0f172a;
+              -webkit-print-color-adjust: exact;
+              print-color-adjust: exact;
+            }
+            .standee-card {
+              width: 100%;
+              max-width: 420px;
+              background: #ffffff;
+              border: 3px solid #059669;
+              border-radius: 24px;
+              padding: 28px 20px;
+              text-align: center;
+              box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+              box-sizing: border-box;
+            }
+            .brand-badge {
+              display: inline-block;
+              background: #ecfdf5;
+              color: #059669;
+              font-size: 11px;
+              font-weight: 800;
+              text-transform: uppercase;
+              letter-spacing: 1.5px;
+              padding: 5px 14px;
+              border-radius: 9999px;
+              border: 1px solid #a7f3d0;
+              margin-bottom: 12px;
+            }
+            .store-name {
+              font-size: 24px;
+              font-weight: 900;
+              color: #0f172a;
+              margin: 0 0 6px 0;
+              line-height: 1.2;
+            }
+            .store-loc {
+              font-size: 12px;
+              color: #64748b;
+              margin: 0 0 14px 0;
+            }
+            .store-id-pill {
+              display: inline-flex;
+              align-items: center;
+              gap: 6px;
+              background: #f1f5f9;
+              border: 1px dashed #94a3b8;
+              color: #334155;
+              padding: 4px 12px;
+              border-radius: 8px;
+              font-size: 12px;
+              font-family: monospace;
+              font-weight: 800;
+              margin-bottom: 16px;
+            }
+            .qr-wrapper {
+              background: #ffffff;
+              border: 2px solid #e2e8f0;
+              border-radius: 18px;
+              padding: 14px;
+              display: inline-block;
+              margin-bottom: 14px;
+              box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+            }
+            .qr-img {
+              width: 220px;
+              height: 220px;
+              display: block;
+              margin: 0 auto;
+            }
+            .scan-callout {
+              font-size: 15px;
+              font-weight: 800;
+              color: #047857;
+              text-transform: uppercase;
+              letter-spacing: 0.5px;
+              margin: 0 0 6px 0;
+            }
+            .scan-sub {
+              font-size: 11px;
+              color: #475569;
+              line-height: 1.4;
+              margin: 0 0 16px 0;
+              max-width: 320px;
+              display: inline-block;
+            }
+            .features-grid {
+              display: flex;
+              justify-content: space-around;
+              padding: 10px;
+              background: #f8fafc;
+              border-radius: 12px;
+              margin-bottom: 14px;
+              font-size: 11px;
+              font-weight: 700;
+              color: #334155;
+              border: 1px solid #e2e8f0;
+            }
+            .url-display {
+              font-size: 10px;
+              font-family: monospace;
+              color: #94a3b8;
+              word-break: break-all;
+              padding-top: 8px;
+              border-top: 1px solid #f1f5f9;
+            }
+            @media print {
+              body { background: #ffffff; padding: 0; }
+              .standee-card { box-shadow: none; border-width: 2px; }
+            }
+          </style>
+        </head>
+        <body>
+          <div class="standee-card">
+            <div class="brand-badge">🥛 Pure Farm Fresh Dairy</div>
+            <h1 class="store-name">${storeName}</h1>
+            <p class="store-loc">📍 ${village}${phone ? " • 📞 " + phone : ""}</p>
+            <div class="store-id-pill">Public Outlet ID: ${storeId}</div>
+            
+            <div class="qr-wrapper">
+              <img src="${qrCodeDataUrl}" alt="Store QR Code" class="qr-img" />
+            </div>
+
+            <div class="scan-callout">📲 Scan to Order Online</div>
+            <div class="scan-sub">Open Phone Camera, Google Lens, or Paytm/GPay to browse fresh milk, ghee, cattle feed &amp; daily essentials.</div>
+
+            <div class="features-grid">
+              <div>🚚 Village Delivery</div>
+              <div>⚡ Quick Pickup</div>
+              <div>💳 UPI / Cash</div>
+            </div>
+
+            <div class="url-display">${storeUrl}</div>
+          </div>
+          <script>
+            window.onload = function() {
+              setTimeout(function() {
+                window.print();
+              }, 400);
+            };
+          </script>
+        </body>
+      </html>
+    `);
+    printWindow.document.close();
   };
 
   const fetchAnalytics = async (customStart, customEnd) => {
@@ -275,6 +542,9 @@ export default function DairyAdminStorePage() {
       const res = await api.get("/store/admin/coupons");
       if (res.data?.success) {
         setCoupons(res.data.coupons || []);
+        if (res.data.metrics) {
+          setCouponsMetrics(res.data.metrics);
+        }
       }
     } catch {
       // Ignore
@@ -290,6 +560,16 @@ export default function DairyAdminStorePage() {
     fetchCoupons();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Close right-side POS cart drawer on Escape
+  useEffect(() => {
+    if (!isPosCartOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setIsPosCartOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isPosCartOpen]);
 
   // Real-time socket updates for incoming store orders & status updates
   useEffect(() => {
@@ -316,6 +596,13 @@ export default function DairyAdminStorePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, selectedDate]);
 
+  // Auto-fetch QR code if not loaded when switching to Profile tab
+  useEffect(() => {
+    if (activeTab === "profile" && !qrCodeDataUrl) {
+      fetchStoreQrCode();
+    }
+  }, [activeTab, qrCodeDataUrl]);
+
   // POS Calculations
   const posSubtotal = useMemo(() => {
     return posCart.reduce((acc, item) => acc + item.price * item.quantity, 0);
@@ -340,6 +627,119 @@ export default function DairyAdminStorePage() {
   const posGrandTotal = useMemo(() => {
     return Math.round(Math.max(0, posSubtotal - posDiscountAmount + posTaxDetails.taxAmount));
   }, [posSubtotal, posDiscountAmount, posTaxDetails]);
+
+  // Check if Farmer Milk Adjustment is feasible against available dairy cash
+  const posMilkAdjustmentFeasible = useMemo(() => {
+    if (posPaymentMethod !== "farmer_milk_bill") return true;
+    if (!posFarmerData) return false;
+    return (posFarmerData.availableDairyCash || 0) >= posGrandTotal;
+  }, [posPaymentMethod, posFarmerData, posGrandTotal]);
+
+  // Compute eligible POS promo offers & best offer recommendation for current cart
+  const posAvailableOffers = useMemo(() => {
+    const now = new Date();
+    return (coupons || [])
+      .filter(
+        (c) =>
+          c.isActive &&
+          (!c.validTill || new Date(c.validTill) >= now) &&
+          (!c.channel || c.channel === "both" || c.channel === "pos") &&
+          (!c.usageLimit || (c.timesUsed || 0) < c.usageLimit)
+      )
+      .map((c) => {
+        let eligibleSubtotal = posSubtotal;
+        let matchingItemsCount = posCart.length;
+
+        if (c.productScope === "specific_products" && Array.isArray(c.applicableProductIds)) {
+          const allowedIds = new Set(c.applicableProductIds.map((p) => String(p?._id || p)));
+          const matched = posCart.filter((it) => allowedIds.has(String(it.productId)));
+          matchingItemsCount = matched.length;
+          eligibleSubtotal = matched.reduce((sum, it) => sum + it.price * it.quantity, 0);
+        } else if (c.productScope === "category" && Array.isArray(c.applicableCategories)) {
+          const allowedCats = new Set(c.applicableCategories);
+          const matched = posCart.filter((it) => allowedCats.has(it.category));
+          matchingItemsCount = matched.length;
+          eligibleSubtotal = matched.reduce((sum, it) => sum + it.price * it.quantity, 0);
+        }
+
+        const minOrder = Number(c.minOrderValue) || 0;
+        const minNeeded = Math.max(0, minOrder - posSubtotal);
+
+        let estimatedSavings = 0;
+        if (eligibleSubtotal > 0) {
+          if (c.discountType === "percentage") {
+            estimatedSavings = (eligibleSubtotal * (Number(c.discountValue) || 0)) / 100;
+            if (c.maxDiscount && Number(c.maxDiscount) > 0) {
+              estimatedSavings = Math.min(estimatedSavings, Number(c.maxDiscount));
+            }
+          } else {
+            estimatedSavings = Math.min(Number(c.discountValue) || 0, eligibleSubtotal);
+          }
+        }
+        estimatedSavings = Math.max(0, Math.round(estimatedSavings));
+
+        const isEligibleForCart =
+          posCart.length > 0 && matchingItemsCount > 0 && eligibleSubtotal > 0 && minNeeded === 0 && estimatedSavings > 0;
+
+        return {
+          ...c,
+          eligibleSubtotal,
+          matchingItemsCount,
+          minNeeded,
+          estimatedSavings,
+          isEligibleForCart,
+        };
+      })
+      .sort((a, b) => {
+        if (a.isEligibleForCart !== b.isEligibleForCart) return a.isEligibleForCart ? -1 : 1;
+        if (b.estimatedSavings !== a.estimatedSavings) return b.estimatedSavings - a.estimatedSavings;
+        return a.minNeeded - b.minNeeded;
+      });
+  }, [coupons, posCart, posSubtotal]);
+
+  const bestPosOffer = useMemo(() => {
+    const unlocked = posAvailableOffers.find((c) => c.isEligibleForCart);
+    if (unlocked) return unlocked;
+    // Fallback to nearest unlockable offer if cart has items
+    return posAvailableOffers.find((c) => c.matchingItemsCount > 0) || posAvailableOffers[0] || null;
+  }, [posAvailableOffers]);
+
+  // Verify Farmer Milk Balance from Backend
+  const handleVerifyFarmerBalance = async (queryToVerify) => {
+    const q = (queryToVerify !== undefined ? queryToVerify : posFarmerQuery).trim();
+    if (!q) {
+      toast.warning("Please enter a Farmer Member ID, Name, or 10-digit Mobile Number.");
+      return;
+    }
+    setPosFarmerLoading(true);
+    setPosFarmerError("");
+    try {
+      const res = await api.get(`/store/admin/farmer-milk-balance?query=${encodeURIComponent(q)}`);
+      // Note: lib/api.js unwraps { success, data } into res.data directly
+      const payload = res.data?.data && res.data?.success !== undefined ? res.data.data : res.data;
+      if (payload && payload.farmer) {
+        setPosFarmerData(payload);
+        setPosFarmerError("");
+        if (payload.farmer?.name) {
+          setPosCustomerName(payload.farmer.name);
+          setPosCustomerPhone(payload.farmer.mobile || "");
+        }
+        toast.success(
+          `Verified: ${payload.farmer.name} (Available: ₹${Number(payload.availableDairyCash || 0).toFixed(2)})`
+        );
+      } else {
+        setPosFarmerData(null);
+        setPosFarmerError(res.data?.message || "Farmer not found");
+      }
+    } catch (err) {
+      setPosFarmerData(null);
+      const msg = err.response?.data?.message || "Farmer record not found. Please check ID/Mobile.";
+      setPosFarmerError(msg);
+      toast.error(msg);
+    } finally {
+      setPosFarmerLoading(false);
+    }
+  };
 
   // Live Auto-suggest Search results for POS
   const posSearchResults = useMemo(() => {
@@ -375,12 +775,13 @@ export default function DairyAdminStorePage() {
     });
   }, [products, productCategoryFilter, productSearch]);
 
-  // Add Item to POS Cart
+  // Add Item to POS Cart (and auto-open right-side cart drawer)
   const handleAddToPosCart = (product) => {
     if (product.stockQuantity < 1) {
       toast.warning(`${product.name} is currently out of stock!`);
       return;
     }
+    let added = false;
     setPosCart((prev) => {
       const exists = prev.find((i) => i.productId === product._id);
       if (exists) {
@@ -388,8 +789,10 @@ export default function DairyAdminStorePage() {
           toast.warning(`Cannot add more. Only ${product.stockQuantity} in stock.`);
           return prev;
         }
+        added = true;
         return prev.map((i) => (i.productId === product._id ? { ...i, quantity: i.quantity + 1 } : i));
       }
+      added = true;
       return [
         ...prev,
         {
@@ -406,6 +809,10 @@ export default function DairyAdminStorePage() {
       ];
     });
     setPosSearchTerm("");
+    setIsPosCartOpen(true);
+    if (added) {
+      toast.success(`Added ${product.name} to POS cart`);
+    }
   };
 
   const handleUpdatePosQuantity = (productId, delta) => {
@@ -427,6 +834,97 @@ export default function DairyAdminStorePage() {
     );
   };
 
+  const handleRemovePosCoupon = (clearMessage = true) => {
+    setPosVoucherCode("");
+    setPosDiscount(0);
+    setPosAppliedOfferMeta(null);
+    setPosPromoInput("");
+    setPosPromoError("");
+    if (clearMessage) setPosPromoMessage("");
+  };
+
+  // Apply & Authenticate Promo Coupon to POS Counter Sale against Backend
+  const handleApplyPosCoupon = async (codeToUse, { silent = false } = {}) => {
+    const cleanCode = String(codeToUse || "").trim().toUpperCase();
+    if (!cleanCode) {
+      handleRemovePosCoupon();
+      return;
+    }
+    if (posCart.length === 0) {
+      const msg = "Add products to POS cart before applying promo code";
+      setPosPromoError(msg);
+      if (!silent) toast.warning(msg);
+      return;
+    }
+    setPosPromoValidating(true);
+    setPosPromoError("");
+    try {
+      const res = await api.post("/store/public/coupon/validate", {
+        code: cleanCode,
+        cartAmount: posSubtotal,
+        items: posCart.map((it) => ({
+          productId: it.productId,
+          price: it.price,
+          quantity: it.quantity,
+          category: it.category,
+        })),
+        adminId: profile?.adminId || adminUser?._id || user?._id,
+        channel: "pos",
+        mobile: posCustomerPhone || posFarmerData?.farmer?.mobile || "",
+      });
+
+      const payload = res.data?.data && res.data?.success !== undefined ? res.data.data : res.data;
+      if (payload?.coupon) {
+        setPosVoucherCode(payload.coupon.code);
+        setPosPromoInput(payload.coupon.code);
+        setPosDiscount(payload.coupon.discountAmount || 0);
+        setPosAppliedOfferMeta(payload.coupon);
+        setPosPromoMessage(
+          payload.message || `Offer '${payload.coupon.code}' verified! Saved ₹${payload.coupon.discountAmount}.`
+        );
+        setPosPromoError("");
+        setIsPosOfferDropdownOpen(false);
+        if (!silent) {
+          toast.success(payload.message || `Promo '${payload.coupon.code}' applied to POS!`);
+        }
+      } else {
+        const errMsg = payload?.message || "Invalid or ineligible promo code";
+        setPosPromoError(errMsg);
+        setPosPromoMessage("");
+        if (!silent) toast.error(errMsg);
+      }
+    } catch (err) {
+      const errMsg = err.response?.data?.message || "Promo code validation failed";
+      setPosPromoError(errMsg);
+      setPosPromoMessage("");
+      if (silent) {
+        setPosVoucherCode("");
+        setPosDiscount(0);
+        setPosAppliedOfferMeta(null);
+      } else {
+        toast.error(errMsg);
+      }
+    } finally {
+      setPosPromoValidating(false);
+    }
+  };
+
+  // Clear applied promo if cart empties, or re-validate cleanly on cart total change
+  useEffect(() => {
+    if (posCart.length === 0) {
+      if (posVoucherCode || posDiscount > 0 || posPromoError || posPromoMessage) {
+        handleRemovePosCoupon();
+      }
+      return;
+    }
+    if (!posVoucherCode) return;
+    const timer = setTimeout(() => {
+      handleApplyPosCoupon(posVoucherCode, { silent: true });
+    }, 280);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [posSubtotal, posCart.length]);
+
   // Submit POS Counter Sale
   const handleCreatePosSale = async (e) => {
     e.preventDefault();
@@ -437,11 +935,25 @@ export default function DairyAdminStorePage() {
       return toast.warning("Please provide a customer name or leave as 'Walk-in Customer'");
     }
 
+    // Strict validation for Farmer Milk Adjustment
+    if (posPaymentMethod === "farmer_milk_bill") {
+      if (!posFarmerData || !posFarmerData.farmer?.id) {
+        return toast.warning("Please enter and verify the Farmer ID or Mobile Number before completing Milk Adjustment.");
+      }
+      if (!posMilkAdjustmentFeasible) {
+        return toast.error(
+          `Insufficient milk cash! Available: ₹${posFarmerData.availableDairyCash}, Cart: ₹${posGrandTotal}. Adjustment settlement not possible.`
+        );
+      }
+    }
+
     setPosSubmitting(true);
     try {
       const payload = {
         customerName: posCustomerName.trim(),
         customerPhone: posCustomerPhone.trim(),
+        farmerId: posFarmerData?.farmer?.id || null,
+        farmerQuery: posFarmerQuery.trim(),
         items: posCart.map((item) => ({
           productId: item.productId,
           name: item.name,
@@ -449,6 +961,7 @@ export default function DairyAdminStorePage() {
         })),
         paymentMethod: posPaymentMethod,
         discountAmount: posDiscountAmount,
+        voucherCode: posVoucherCode || "",
         isTaxApplied: posApplyTax,
         taxRate: posTaxRate,
         gstNumber: posGstNumber.trim(),
@@ -460,12 +973,28 @@ export default function DairyAdminStorePage() {
 
       if (createdBill && (createdBill.orderNumber || resData?.success)) {
         const orderNum = createdBill.orderNumber || "NEW";
-        toast.success(`Bill #${orderNum} created successfully!`);
+        if (posPaymentMethod === "farmer_milk_bill") {
+          toast.success(`Bill #${orderNum} settled via Farmer Milk Adjustment against ${posFarmerData.farmer.name}!`);
+        } else {
+          toast.success(`Bill #${orderNum} created successfully!`);
+        }
         setPosGeneratedBill(createdBill);
         setPosCart([]);
+        setIsPosCartOpen(false);
+        setPosApplyTax(true);
+        setPosTaxRate(5);
         setPosCustomerName("Walk-in Customer");
         setPosCustomerPhone("");
         setPosDiscount(0);
+        setPosVoucherCode("");
+        setPosPromoInput("");
+        setPosPromoMessage("");
+        setPosPromoError("");
+        setPosAppliedOfferMeta(null);
+        setIsPosOfferDropdownOpen(false);
+        setPosFarmerData(null);
+        setPosFarmerQuery("");
+        setPosFarmerError("");
         fetchAllStoreData();
         fetchAnalytics(selectedDate);
         fetchBills();
@@ -528,6 +1057,8 @@ export default function DairyAdminStorePage() {
       barcode: prod.barcode || "",
       price: prod.price,
       mrp: prod.mrp,
+      costPrice: prod.costPrice || 0,
+      minSellingPrice: prod.minSellingPrice || 0,
       stockQuantity: prod.stockQuantity,
       minStockAlert: prod.minStockAlert,
       unit: prod.unit,
@@ -562,31 +1093,85 @@ export default function DairyAdminStorePage() {
     }
   };
 
-  // Create Coupon Submission
+  // Open Create Coupon Modal
+  const handleOpenCreateCoupon = () => {
+    setEditingCouponId(null);
+    setCouponForm({
+      code: "",
+      title: "",
+      description: "",
+      badgeText: "SPECIAL OFFER",
+      channel: "both",
+      productScope: "all_products",
+      applicableProductIds: [],
+      applicableCategories: ["dairy"],
+      targetAudience: "all",
+      dormantDaysThreshold: 7,
+      minLifetimeSpend: 1000,
+      protectMinSellingPrice: true,
+      discountType: "fixed",
+      discountValue: 50,
+      minOrderValue: 200,
+      maxDiscountAmount: 100,
+      startDate: "",
+      validTill: "",
+      usageLimit: 100,
+      usageLimitPerUser: 1,
+    });
+    setCouponProductSearch("");
+    setIsCouponModalOpen(true);
+  };
+
+  // Open Edit Coupon Modal
+  const handleOpenEditCoupon = (c) => {
+    setEditingCouponId(c._id);
+    setCouponForm({
+      code: c.code || "",
+      title: c.title || "",
+      description: c.description || "",
+      badgeText: c.badgeText || "SPECIAL OFFER",
+      channel: c.channel || "both",
+      productScope: c.productScope || "all_products",
+      applicableProductIds: (c.applicableProductIds || []).map((p) => p._id || p),
+      applicableCategories: c.applicableCategories || ["dairy"],
+      targetAudience: c.targetAudience || "all",
+      dormantDaysThreshold: c.dormantDaysThreshold || 7,
+      minLifetimeSpend: c.minLifetimeSpend || 1000,
+      protectMinSellingPrice: c.protectMinSellingPrice !== false,
+      discountType: c.discountType || "fixed",
+      discountValue: c.discountValue || 50,
+      minOrderValue: c.minOrderValue || 0,
+      maxDiscountAmount: c.maxDiscountAmount || 0,
+      startDate: c.startDate ? new Date(c.startDate).toISOString().slice(0, 10) : "",
+      validTill: c.validTill ? new Date(c.validTill).toISOString().slice(0, 10) : "",
+      usageLimit: c.usageLimit || 100,
+      usageLimitPerUser: c.usageLimitPerUser || 1,
+    });
+    setCouponProductSearch("");
+    setIsCouponModalOpen(true);
+  };
+
+  // Create or Update Coupon Submission
   const handleSaveCoupon = async (e) => {
     e.preventDefault();
-    if (!couponForm.code || !couponForm.discountValue) {
+    if (!couponForm.code || couponForm.discountValue === undefined || couponForm.discountValue === "") {
       return toast.warning("Code and discount value are required");
     }
 
     setCouponSubmitting(true);
     try {
-      await api.post("/store/admin/coupons", couponForm);
-      toast.success(`Coupon '${couponForm.code.toUpperCase()}' created!`);
+      if (editingCouponId) {
+        await api.patch(`/store/admin/coupons/${editingCouponId}`, couponForm);
+        toast.success(`Coupon '${couponForm.code.toUpperCase()}' updated successfully!`);
+      } else {
+        await api.post("/store/admin/coupons", couponForm);
+        toast.success(`Coupon '${couponForm.code.toUpperCase()}' created successfully!`);
+      }
       setIsCouponModalOpen(false);
-      setCouponForm({
-        code: "",
-        title: "",
-        discountType: "fixed",
-        discountValue: 50,
-        minOrderValue: 200,
-        maxDiscountAmount: 100,
-        validTill: "",
-        usageLimit: 100,
-      });
+      setEditingCouponId(null);
       fetchCoupons();
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to create coupon");
+      toast.error(err.response?.data?.message || "Failed to save coupon");
     } finally {
       setCouponSubmitting(false);
     }
@@ -1100,44 +1685,40 @@ export default function DairyAdminStorePage() {
                     <button
                       type="button"
                       onClick={() => handleApplyDatePreset("today")}
-                      className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${
-                        analyticsPreset === "today"
+                      className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${analyticsPreset === "today"
                           ? "bg-emerald-600 text-white shadow-xs"
                           : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
-                      }`}
+                        }`}
                     >
                       Today
                     </button>
                     <button
                       type="button"
                       onClick={() => handleApplyDatePreset("yesterday")}
-                      className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${
-                        analyticsPreset === "yesterday"
+                      className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${analyticsPreset === "yesterday"
                           ? "bg-emerald-600 text-white shadow-xs"
                           : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
-                      }`}
+                        }`}
                     >
                       Yesterday
                     </button>
                     <button
                       type="button"
                       onClick={() => handleApplyDatePreset("last7days")}
-                      className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${
-                        analyticsPreset === "last7days"
+                      className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${analyticsPreset === "last7days"
                           ? "bg-emerald-600 text-white shadow-xs"
                           : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
-                      }`}
+                        }`}
                     >
                       Last 7 Days
                     </button>
                     <button
                       type="button"
                       onClick={() => handleApplyDatePreset("thisMonth")}
-                      className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${
-                        analyticsPreset === "thisMonth"
+                      className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${analyticsPreset === "thisMonth"
                           ? "bg-emerald-600 text-white shadow-xs"
                           : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
-                      }`}
+                        }`}
                     >
                       This Month
                     </button>
@@ -1322,59 +1903,82 @@ export default function DairyAdminStorePage() {
               TAB 2: ENHANCED WALK-IN POS COUNTER BILLING
           ══════════════════════════════════════════════════════════════════════ */}
           {activeTab === "pos" && (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* Product Catalog & Search Column (2 cols) */}
-              <div className="lg:col-span-2 space-y-4">
-                {/* Search Bar with Auto-suggest */}
-                <div className="space-y-2 relative">
-                  <div className="relative">
+            <div className="relative">
+              {/* Product Catalog & Search Area (Adjusts smoothly when right drawer opens on desktop) */}
+              <div className={`space-y-4 transition-all duration-300 ease-in-out ${isPosCartOpen ? "lg:pr-[436px]" : ""}`}>
+                {/* Search Bar + Cart Drawer Toggle Button */}
+                <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
+                  <div className="relative flex-1">
                     <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input
                       type="text"
                       placeholder="Type item name or scan barcode..."
                       value={posSearchTerm}
                       onChange={(e) => setPosSearchTerm(e.target.value)}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl pl-9 pr-4 py-2.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-xs"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl pl-9 pr-9 py-2.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-xs"
                     />
                     {posSearchTerm && (
                       <button
+                        type="button"
                         onClick={() => setPosSearchTerm("")}
                         className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-white"
                       >
                         <X className="w-4 h-4" />
                       </button>
                     )}
+
+                    {/* Auto-suggest Dropdown */}
+                    {posSearchResults.length > 0 && (
+                      <div className="absolute top-full left-0 right-0 z-30 mt-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
+                        {posSearchResults.map((prod) => (
+                          <div
+                            key={prod._id}
+                            onClick={() => handleAddToPosCart(prod)}
+                            className="p-2.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800/80 cursor-pointer transition text-xs"
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center overflow-hidden">
+                                {prod.images?.[0] ? (
+                                  <Image src={prod.images[0]} alt={prod.name} width={32} height={32} className="w-full h-full object-cover" />
+                                ) : (
+                                  <Package className="w-4 h-4 text-slate-400" />
+                                )}
+                              </div>
+                              <div>
+                                <p className="font-bold text-slate-900 dark:text-white">{prod.name}</p>
+                                <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                                  SKU: {prod.sku} • Stock: {prod.stockQuantity} {prod.unit}
+                                </span>
+                              </div>
+                            </div>
+                            <span className="font-extrabold text-emerald-600 dark:text-emerald-400 text-sm">₹{prod.price}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
-                  {/* Auto-suggest Dropdown */}
-                  {posSearchResults.length > 0 && (
-                    <div className="absolute top-full left-0 right-0 z-20 mt-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
-                      {posSearchResults.map((prod) => (
-                        <div
-                          key={prod._id}
-                          onClick={() => handleAddToPosCart(prod)}
-                          className="p-2.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800/80 cursor-pointer transition text-xs"
-                        >
-                          <div className="flex items-center gap-2.5">
-                            <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center overflow-hidden">
-                              {prod.images?.[0] ? (
-                                <Image src={prod.images[0]} alt={prod.name} width={32} height={32} className="w-full h-full object-cover" />
-                              ) : (
-                                <Package className="w-4 h-4 text-slate-400" />
-                              )}
-                            </div>
-                            <div>
-                              <p className="font-bold text-slate-900 dark:text-white">{prod.name}</p>
-                              <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                                SKU: {prod.sku} • Stock: {prod.stockQuantity} {prod.unit}
-                              </span>
-                            </div>
-                          </div>
-                          <span className="font-extrabold text-emerald-600 dark:text-emerald-400 text-sm">₹{prod.price}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  {/* Open / Close Right Cart Trigger */}
+                  <button
+                    type="button"
+                    onClick={() => setIsPosCartOpen((prev) => !prev)}
+                    aria-expanded={isPosCartOpen}
+                    className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-extrabold border transition shadow-xs shrink-0 active:scale-95 ${isPosCartOpen
+                        ? "bg-slate-900 dark:bg-slate-800 text-white border-slate-900 dark:border-slate-700"
+                        : posCart.length > 0
+                          ? "bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-600 shadow-emerald-600/20"
+                          : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:border-emerald-500/50"
+                      }`}
+                  >
+                    <ShoppingCart className="w-4 h-4" />
+                    <span>{isPosCartOpen ? "Hide Cart" : "Open POS Cart"}</span>
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-black/15 dark:bg-white/15 font-black tabular-nums">
+                      {posCart.reduce((acc, it) => acc + it.quantity, 0)}
+                    </span>
+                    {posCart.length > 0 && (
+                      <span className="font-black tabular-nums">• ₹{posGrandTotal}</span>
+                    )}
+                  </button>
                 </div>
 
                 {/* Category Pills */}
@@ -1400,57 +2004,126 @@ export default function DairyAdminStorePage() {
                 </div>
 
                 {/* Visual Product Grid with Images for 1-Click Addition */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 max-h-[600px] overflow-y-auto pr-1">
-                  {posDisplayedProducts.map((prod) => (
-                    <div
-                      key={prod._id}
-                      onClick={() => handleAddToPosCart(prod)}
-                      className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/50 rounded-2xl p-2.5 flex flex-col justify-between cursor-pointer transition shadow-xs hover:shadow-md active:scale-95 group"
-                    >
-                      <div className="relative aspect-square w-full rounded-xl bg-slate-100 dark:bg-slate-800/40 overflow-hidden mb-2">
-                        {prod.images?.[0] ? (
-                          <Image src={prod.images[0]} alt={prod.name} width={150} height={150} className="w-full h-full object-cover group-hover:scale-105 transition duration-200" />
-                        ) : (
-                          <div className="flex items-center justify-center h-full text-slate-400 dark:text-slate-600">
-                            <Package className="w-8 h-8" />
+                <div
+                  className={`grid gap-3 max-h-[650px] overflow-y-auto pr-1 ${isPosCartOpen
+                      ? "grid-cols-2 sm:grid-cols-3 md:grid-cols-3 xl:grid-cols-4"
+                      : "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
+                    }`}
+                >
+                  {posDisplayedProducts.map((prod) => {
+                    const inCartItem = posCart.find((i) => i.productId === prod._id);
+                    return (
+                      <div
+                        key={prod._id}
+                        onClick={() => handleAddToPosCart(prod)}
+                        className={`bg-white dark:bg-slate-900/90 border rounded-2xl p-2.5 flex flex-col justify-between cursor-pointer transition shadow-xs hover:shadow-md active:scale-95 group relative ${inCartItem
+                            ? "border-emerald-500 ring-1 ring-emerald-500/30"
+                            : "border-slate-200 dark:border-slate-800 hover:border-emerald-500/50"
+                          }`}
+                      >
+                        <div className="relative aspect-square w-full rounded-xl bg-slate-100 dark:bg-slate-800/40 overflow-hidden mb-2">
+                          {prod.images?.[0] ? (
+                            <Image src={prod.images[0]} alt={prod.name} width={150} height={150} className="w-full h-full object-cover group-hover:scale-105 transition duration-200" />
+                          ) : (
+                            <div className="flex items-center justify-center h-full text-slate-400 dark:text-slate-600">
+                              <Package className="w-8 h-8" />
+                            </div>
+                          )}
+                          {inCartItem && (
+                            <span className="absolute top-1.5 left-1.5 text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-600 text-white shadow-sm">
+                              {inCartItem.quantity} in cart
+                            </span>
+                          )}
+                          <span className="absolute bottom-1 right-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-white/90 dark:bg-slate-950/80 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800">
+                            {prod.stockQuantity} left
+                          </span>
+                        </div>
+                        <div>
+                          <h4 className="font-bold text-xs text-slate-900 dark:text-white line-clamp-1">{prod.name}</h4>
+                          <div className="flex justify-between items-baseline mt-1">
+                            <span className="text-xs font-black text-emerald-600 dark:text-emerald-400">₹{prod.price}</span>
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400">{prod.packageSize || prod.unit}</span>
                           </div>
-                        )}
-                        <span className="absolute bottom-1 right-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-white/90 dark:bg-slate-950/80 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800">
-                          {prod.stockQuantity} left
-                        </span>
-                      </div>
-                      <div>
-                        <h4 className="font-bold text-xs text-slate-900 dark:text-white line-clamp-1">{prod.name}</h4>
-                        <div className="flex justify-between items-baseline mt-1">
-                          <span className="text-xs font-black text-emerald-600 dark:text-emerald-400">₹{prod.price}</span>
-                          <span className="text-[10px] text-slate-500 dark:text-slate-400">{prod.packageSize || prod.unit}</span>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
-              {/* POS Cart & Checkout Panel (1 col) */}
-              <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col justify-between shadow-xs">
-                <div>
-                  <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3 mb-3">
-                    <h3 className="font-extrabold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-                      <Receipt className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                      Walk-in POS Cart ({posCart.length})
-                    </h3>
+              {/* Right-Edge Docked Tab (when Cart Drawer is closed) */}
+              {!isPosCartOpen && (
+                <button
+                  type="button"
+                  onClick={() => setIsPosCartOpen(true)}
+                  aria-label="Open POS Cart from right"
+                  className="fixed right-0 top-1/2 -translate-y-1/2 z-40 flex flex-col items-center gap-1.5 py-3 px-2 rounded-l-2xl bg-emerald-600 hover:bg-emerald-500 text-white shadow-xl border-y border-l border-emerald-400/40 transition-all duration-200 active:scale-95"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  <ShoppingCart className="w-4 h-4" />
+                  <span className="text-[10px] font-black tabular-nums px-1.5 py-0.5 rounded-full bg-white/20">
+                    {posCart.reduce((acc, it) => acc + it.quantity, 0)}
+                  </span>
+                </button>
+              )}
+
+              {/* Mobile Backdrop Overlay (< lg only so Desktop catalog stays clickable) */}
+              {isPosCartOpen && (
+                <div
+                  className="fixed inset-0 z-40 bg-slate-950/45 backdrop-blur-xs lg:hidden transition-opacity"
+                  onClick={() => setIsPosCartOpen(false)}
+                />
+              )}
+
+              {/* ── RIGHT-SIDE SLIDING POS CART DRAWER ────────────────────────────── */}
+              <aside
+                aria-label="Walk-in POS Cart Drawer"
+                aria-hidden={!isPosCartOpen}
+                className={`fixed top-0 right-0 bottom-0 z-50 w-full sm:w-[420px] bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col transition-transform duration-300 ease-in-out ${isPosCartOpen ? "translate-x-0" : "translate-x-full pointer-events-none"
+                  }`}
+              >
+                {/* Drawer Header */}
+                <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/70 shrink-0">
+                  <div className="flex items-center gap-2">
+                    <div className="p-1.5 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                      <ShoppingCart className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="font-extrabold text-sm text-slate-900 dark:text-white leading-tight">
+                        Walk-in POS Cart ({posCart.length})
+                      </h3>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                        Counter Checkout &amp; Milk Cash Adjustment
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
                     {posCart.length > 0 && (
                       <button
+                        type="button"
                         onClick={() => setPosCart([])}
-                        className="text-[11px] text-rose-500 hover:underline"
+                        className="text-[11px] font-bold text-rose-500 hover:text-rose-600 px-2 py-1 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition"
                       >
-                        Clear Cart
+                        Clear
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => setIsPosCartOpen(false)}
+                      title="Close Cart to Right Side"
+                      aria-label="Close Cart Drawer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-200/70 dark:bg-slate-800 hover:bg-slate-300/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition active:scale-95"
+                    >
+                      <span>Close</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
                   </div>
+                </div>
 
+                {/* Drawer Scrollable Content */}
+                <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3.5">
                   {/* Customer Info Form */}
-                  <div className="space-y-2 mb-3 bg-slate-50 dark:bg-slate-950/70 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <div className="space-y-2 bg-slate-50 dark:bg-slate-950/70 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
                     <input
                       type="text"
                       placeholder="Customer Name *"
@@ -1468,30 +2141,40 @@ export default function DairyAdminStorePage() {
                   </div>
 
                   {/* Cart Items List */}
-                  <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                  <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                     {posCart.length === 0 ? (
-                      <p className="text-xs text-slate-400 dark:text-slate-500 text-center py-6">Tap products or search to add items</p>
+                      <div className="text-center py-8 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
+                        <ShoppingCart className="w-6 h-6 text-slate-300 dark:text-slate-600 mx-auto mb-1.5" />
+                        <p className="text-xs text-slate-400 dark:text-slate-500">
+                          Tap any product or search to add items
+                        </p>
+                      </div>
                     ) : (
                       posCart.map((item) => (
                         <div
                           key={item.productId}
-                          className="flex items-center justify-between p-2 bg-slate-50 dark:bg-slate-950/60 rounded-xl border border-slate-200 dark:border-slate-800 text-xs"
+                          className="flex items-center justify-between p-2.5 bg-slate-50 dark:bg-slate-950/60 rounded-xl border border-slate-200 dark:border-slate-800 text-xs"
                         >
                           <div className="min-w-0 flex-1 pr-2">
                             <p className="font-semibold text-slate-800 dark:text-slate-200 truncate">{item.name}</p>
-                            <p className="text-[10px] text-slate-500 dark:text-slate-400">₹{item.price} × {item.quantity} = ₹{item.price * item.quantity}</p>
+                            <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                              ₹{item.price} × {item.quantity} ={" "}
+                              <strong className="text-slate-800 dark:text-slate-200">₹{item.price * item.quantity}</strong>
+                            </p>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
+                              type="button"
                               onClick={() => handleUpdatePosQuantity(item.productId, -1)}
-                              className="w-5 h-5 rounded bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-white flex items-center justify-center font-bold"
+                              className="w-6 h-6 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-white flex items-center justify-center font-bold transition"
                             >
                               -
                             </button>
-                            <span className="w-5 text-center font-bold text-xs">{item.quantity}</span>
+                            <span className="w-6 text-center font-bold text-xs tabular-nums">{item.quantity}</span>
                             <button
+                              type="button"
                               onClick={() => handleUpdatePosQuantity(item.productId, 1)}
-                              className="w-5 h-5 rounded bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-white flex items-center justify-center font-bold"
+                              className="w-6 h-6 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-white flex items-center justify-center font-bold transition"
                             >
                               +
                             </button>
@@ -1502,13 +2185,13 @@ export default function DairyAdminStorePage() {
                   </div>
 
                   {/* Payment Mode & Tax Controls */}
-                  <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                  <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
                     <div className="flex items-center justify-between text-xs">
-                      <label className="text-slate-600 dark:text-slate-400">Payment Mode</label>
+                      <label className="text-slate-600 dark:text-slate-400 font-semibold">Payment Mode</label>
                       <select
                         value={posPaymentMethod}
                         onChange={(e) => setPosPaymentMethod(e.target.value)}
-                        className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2 py-1 text-xs text-slate-800 dark:text-slate-200 focus:outline-none"
+                        className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                       >
                         <option value="cash_counter">💵 Cash Counter</option>
                         <option value="upi_qr">⚡ UPI QR Code</option>
@@ -1516,6 +2199,155 @@ export default function DairyAdminStorePage() {
                         <option value="credit">📝 Credit (Khata)</option>
                       </select>
                     </div>
+
+                    {/* Farmer Milk Adjustment Verification Panel */}
+                    {posPaymentMethod === "farmer_milk_bill" && (
+                      <div className="p-3 rounded-xl bg-purple-500/10 border border-purple-500/30 space-y-2.5 text-xs animate-in fade-in duration-200">
+                        <div className="flex items-center justify-between">
+                          <span className="font-extrabold text-purple-900 dark:text-purple-300 flex items-center gap-1.5">
+                            <span className="text-sm">🥛</span> Farmer Milk Cash Adjustment
+                          </span>
+                          {posFarmerData && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-bold border border-emerald-300 dark:border-emerald-800">
+                              ✓ Verified
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Search Input & Button */}
+                        <div className="flex gap-1.5">
+                          <input
+                            type="text"
+                            value={posFarmerQuery}
+                            onChange={(e) => {
+                              setPosFarmerQuery(e.target.value);
+                              if (posFarmerError) setPosFarmerError("");
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                handleVerifyFarmerBalance();
+                              }
+                            }}
+                            placeholder="Farmer ID (e.g. MI-FAR-0001 or 1), Name, Mobile..."
+                            className="flex-1 bg-white dark:bg-slate-900 border border-purple-200 dark:border-purple-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-purple-500 font-medium"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleVerifyFarmerBalance()}
+                            disabled={posFarmerLoading || !posFarmerQuery.trim()}
+                            className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold flex items-center gap-1 transition shadow-sm"
+                          >
+                            {posFarmerLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                            <span>Check</span>
+                          </button>
+                        </div>
+
+                        {/* Verified Farmer Breakdown */}
+                        {posFarmerData ? (
+                          <div className="space-y-2 pt-1.5 border-t border-purple-200/50 dark:border-purple-800/50">
+                            <div className="flex items-start justify-between gap-2 bg-white/85 dark:bg-slate-900/85 p-2.5 rounded-xl border border-purple-200/70 dark:border-purple-900/60 shadow-xs">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <strong className="text-slate-900 dark:text-white text-xs truncate">
+                                    {posFarmerData.farmer.name}
+                                  </strong>
+                                  {posFarmerData.farmer.memberId && (
+                                    <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                                      #{posFarmerData.farmer.memberId}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-slate-600 dark:text-slate-300 mt-1 space-y-0.5">
+                                  <div>📱 {posFarmerData.farmer.mobile}</div>
+                                  {posFarmerData.farmer.village && (
+                                    <div>📍 {posFarmerData.farmer.village}</div>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="text-right shrink-0 flex flex-col items-end">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPosFarmerData(null);
+                                    setPosFarmerError("");
+                                  }}
+                                  className="text-[10px] text-slate-400 hover:text-rose-500 mb-1"
+                                  title="Clear verified farmer"
+                                >
+                                  Change ✕
+                                </button>
+                                <span className="text-[9px] text-slate-400 uppercase font-bold block">Available Dairy Cash</span>
+                                <span className="text-sm font-black text-purple-700 dark:text-purple-300 tabular-nums">
+                                  ₹{Number(posFarmerData.availableDairyCash || 0).toFixed(2)}
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* Unpaid Milk & Prior Adjustment Details */}
+                            <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                              <div className="p-2 rounded-lg bg-white/70 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800">
+                                <span className="text-[10px] text-slate-400 block">Unpaid Milk ({posFarmerData.totalEntries || 0} entries)</span>
+                                <span className="font-extrabold text-slate-800 dark:text-slate-100 tabular-nums">
+                                  ₹{posFarmerData.unpaidMilkAmount} ({posFarmerData.unpaidLiters}L)
+                                </span>
+                                {(posFarmerData.cowLiters > 0 || posFarmerData.buffaloLiters > 0) && (
+                                  <span className="text-[9px] text-slate-500 dark:text-slate-400 block mt-0.5 tabular-nums">
+                                    {posFarmerData.cowLiters > 0 ? `🐄 ${posFarmerData.cowLiters}L (₹${posFarmerData.cowAmount}) ` : ""}
+                                    {posFarmerData.buffaloLiters > 0 ? `🐃 ${posFarmerData.buffaloLiters}L (₹${posFarmerData.buffaloAmount})` : ""}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="p-2 rounded-lg bg-white/70 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800">
+                                <span className="text-[10px] text-slate-400 block">
+                                  Prior Store Adjustments ({posFarmerData.unsettledOrdersCount || 0})
+                                </span>
+                                <span className="font-extrabold text-rose-600 dark:text-rose-400 tabular-nums">
+                                  -₹{posFarmerData.totalAdjustedStoreAmount}
+                                </span>
+                                {posFarmerData.unsettledOrders?.length > 0 && (
+                                  <span className="text-[9px] text-slate-500 dark:text-slate-400 block mt-0.5 truncate">
+                                    Last: #{posFarmerData.unsettledOrders[0].orderNumber} (₹{posFarmerData.unsettledOrders[0].amount})
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Feasibility Alert */}
+                            {posMilkAdjustmentFeasible ? (
+                              <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-start gap-1.5 text-[11px] text-emerald-800 dark:text-emerald-300">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                                <div>
+                                  <strong className="block font-bold">✓ Adjustment Feasible</strong>
+                                  <span>
+                                    Cart total (₹{posGrandTotal}) will be settled from dairy cash. Post-adjustment balance: ₹{(posFarmerData.availableDairyCash - posGrandTotal).toFixed(2)}.
+                                  </span>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/30 flex items-start gap-1.5 text-[11px] text-rose-800 dark:text-rose-300">
+                                <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+                                <div>
+                                  <strong className="block font-bold">⚠️ Insufficient Milk Cash</strong>
+                                  <span>
+                                    Cart total (₹{posGrandTotal}) exceeds available dairy cash (₹{posFarmerData.availableDairyCash.toFixed(2)}). Shortage: ₹{(posGrandTotal - posFarmerData.availableDairyCash).toFixed(2)}. Settlement not allowed.
+                                  </span>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        ) : posFarmerError ? (
+                          <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/20 text-[11px] text-rose-700 dark:text-rose-400 flex items-center gap-1.5">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                            <span>{posFarmerError}</span>
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-purple-700 dark:text-purple-300 italic">
+                            Enter farmer member ID (e.g. MI-FAR-0001, 1), name, or 10-digit mobile and click &apos;Check&apos; to verify available milk cash.
+                          </p>
+                        )}
+                      </div>
+                    )}
 
                     {/* GST / Tax Checkbox & Rate Selector */}
                     <div className="flex items-center justify-between text-xs">
@@ -1533,11 +2365,12 @@ export default function DairyAdminStorePage() {
                           <select
                             value={posTaxRate}
                             onChange={(e) => setPosTaxRate(Number(e.target.value))}
-                            className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded px-1.5 py-0.5 text-[11px] text-slate-800 dark:text-slate-200 focus:outline-none"
+                            className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded px-1.5 py-0.5 text-[11px] font-bold text-slate-800 dark:text-slate-200 focus:outline-none"
                           >
-                            <option value="5">5% GST</option>
-                            <option value="12">12% GST</option>
-                            <option value="18">18% GST</option>
+                            <option value={0}>0% Exempt</option>
+                            <option value={5}>5% GST (Default)</option>
+                            <option value={12}>12% GST</option>
+                            <option value={18}>18% GST</option>
                           </select>
                         )}
                         {posApplyTax && (
@@ -1546,22 +2379,244 @@ export default function DairyAdminStorePage() {
                       </div>
                     </div>
 
-                    {/* Discount Input */}
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-600 dark:text-slate-400">Discount (₹)</span>
-                      <input
-                        type="number"
-                        min="0"
-                        value={posDiscount}
-                        onChange={(e) => setPosDiscount(e.target.value)}
-                        className="w-20 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2 py-0.5 text-xs text-right text-slate-900 dark:text-white focus:outline-none"
-                      />
+                    {/* Interactive POS Promo Offer, Best Offer Spotlight & Live Code Validator */}
+                    <div className="space-y-2.5 pt-2.5 border-t border-slate-200/80 dark:border-slate-800">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                          <Tag className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                          <span>Promo Offer &amp; Coupons</span>
+                        </span>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60 tabular-nums">
+                          {posAvailableOffers.length} Available
+                        </span>
+                      </div>
+
+                      {/* Best Offer Spotlight (Auto-recommended for current cart) */}
+                      {bestPosOffer && posCart.length > 0 && posVoucherCode !== bestPosOffer.code && (
+                        <div className="p-2.5 rounded-xl bg-gradient-to-r from-amber-50 via-emerald-50/70 to-teal-50/50 dark:from-amber-950/35 dark:via-emerald-950/30 dark:to-slate-900 border border-amber-300/70 dark:border-amber-700/50 flex items-center justify-between gap-2 animate-in fade-in duration-200">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-amber-500 text-white">
+                                <Sparkles className="w-2.5 h-2.5" /> Best Offer
+                              </span>
+                              <span className="font-mono font-black text-xs text-slate-900 dark:text-white">
+                                {bestPosOffer.code}
+                              </span>
+                              {bestPosOffer.isEligibleForCart ? (
+                                <span className="text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                                  Save ₹{bestPosOffer.estimatedSavings}
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                                  Add ₹{bestPosOffer.minNeeded} more
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[10px] text-slate-600 dark:text-slate-300 truncate mt-0.5">
+                              {bestPosOffer.title ||
+                                (bestPosOffer.discountType === "percentage"
+                                  ? `${bestPosOffer.discountValue}% OFF`
+                                  : `Flat ₹${bestPosOffer.discountValue} OFF`)}
+                              {bestPosOffer.minOrderValue > 0 ? ` • Min ₹${bestPosOffer.minOrderValue}` : ""}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={posPromoValidating || !bestPosOffer.isEligibleForCart}
+                            onClick={() => handleApplyPosCoupon(bestPosOffer.code)}
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[11px] font-extrabold shrink-0 shadow-xs transition active:scale-95"
+                          >
+                            {posPromoValidating ? <Loader2 className="w-3 h-3 animate-spin" /> : "Apply"}
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Active Applied Coupon Banner */}
+                      {posVoucherCode && (
+                        <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-start justify-between gap-2 text-xs animate-in fade-in duration-150">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                              <span className="font-mono font-black text-emerald-800 dark:text-emerald-200">
+                                {posVoucherCode}
+                              </span>
+                              <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-600 text-white tabular-nums">
+                                -₹{posDiscountAmount}
+                              </span>
+                              {posAppliedOfferMeta?.isMarginProtected && (
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300">
+                                  Margin Safe
+                                </span>
+                              )}
+                            </div>
+                            {posPromoMessage && (
+                              <p className="text-[10px] text-emerald-700 dark:text-emerald-300 mt-0.5 leading-snug">
+                                {posPromoMessage}
+                              </p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRemovePosCoupon()}
+                            className="text-[10px] font-bold text-rose-600 hover:text-rose-700 dark:text-rose-400 px-1.5 py-0.5 rounded hover:bg-rose-50 dark:hover:bg-rose-950/40 shrink-0"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Type Promo Code & Authenticate with Backend */}
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          value={posPromoInput}
+                          onChange={(e) => {
+                            setPosPromoInput(e.target.value.toUpperCase());
+                            if (posPromoError) setPosPromoError("");
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              handleApplyPosCoupon(posPromoInput);
+                            }
+                          }}
+                          placeholder="Type promo code (e.g. SAVE10)"
+                          className="flex-1 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold uppercase text-slate-900 dark:text-white placeholder:font-sans placeholder:normal-case placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                        />
+                        <button
+                          type="button"
+                          disabled={posPromoValidating || !posPromoInput.trim()}
+                          onClick={() => handleApplyPosCoupon(posPromoInput)}
+                          className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1 transition shrink-0"
+                        >
+                          {posPromoValidating ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                          )}
+                          <span>Verify</span>
+                        </button>
+                      </div>
+
+                      {/* Validation Error Banner */}
+                      {posPromoError && (
+                        <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/25 text-[11px] text-rose-700 dark:text-rose-300 flex items-start gap-1.5 animate-in fade-in duration-150">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                          <span>{posPromoError}</span>
+                        </div>
+                      )}
+
+                      {/* Interactive Available Offers Dropdown */}
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => setIsPosOfferDropdownOpen((prev) => !prev)}
+                          aria-expanded={isPosOfferDropdownOpen}
+                          className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950/70 hover:bg-slate-100 dark:hover:bg-slate-800/80 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 transition"
+                        >
+                          <span className="flex items-center gap-1.5">
+                            <Percent className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                            <span>Browse Available Offers ({posAvailableOffers.length})</span>
+                          </span>
+                          {isPosOfferDropdownOpen ? (
+                            <ChevronUp className="w-4 h-4 text-slate-400" />
+                          ) : (
+                            <ChevronDown className="w-4 h-4 text-slate-400" />
+                          )}
+                        </button>
+
+                        {isPosOfferDropdownOpen && (
+                          <div className="mt-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-lg max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 animate-in fade-in slide-in-from-top-1 duration-150">
+                            {posAvailableOffers.length === 0 ? (
+                              <p className="p-3 text-center text-[11px] text-slate-400">
+                                No active POS coupons configured.
+                              </p>
+                            ) : (
+                              posAvailableOffers.map((c) => {
+                                const isApplied = posVoucherCode === c.code;
+                                const isBest = bestPosOffer?._id === c._id && c.isEligibleForCart;
+                                return (
+                                  <button
+                                    key={c._id}
+                                    type="button"
+                                    disabled={posPromoValidating}
+                                    onClick={() => handleApplyPosCoupon(c.code)}
+                                    className={`w-full text-left p-2.5 flex items-center justify-between gap-2 transition hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30 ${
+                                      isApplied ? "bg-emerald-50/90 dark:bg-emerald-950/40" : ""
+                                    }`}
+                                  >
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="font-mono font-black text-xs text-slate-900 dark:text-white px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                                          {c.code}
+                                        </span>
+                                        <span className="text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                                          {c.discountType === "percentage"
+                                            ? `${c.discountValue}% OFF`
+                                            : `₹${c.discountValue} OFF`}
+                                        </span>
+                                        {isBest && (
+                                          <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-500 text-white">
+                                            Best
+                                          </span>
+                                        )}
+                                      </div>
+                                      <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                        {c.title || "Store Promo"} •{" "}
+                                        {c.minOrderValue > 0 ? `Min ₹${c.minOrderValue}` : "No min"}
+                                        {c.targetAudience && c.targetAudience !== "all"
+                                          ? ` • ${c.targetAudience.replace("_", " ")}`
+                                          : ""}
+                                      </p>
+                                    </div>
+                                    <div className="text-right shrink-0">
+                                      {isApplied ? (
+                                        <span className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 flex items-center gap-0.5">
+                                          <Check className="w-3 h-3" /> Applied
+                                        </span>
+                                      ) : c.isEligibleForCart ? (
+                                        <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-emerald-600 text-white">
+                                          Save ₹{c.estimatedSavings}
+                                        </span>
+                                      ) : posCart.length === 0 ? (
+                                        <span className="text-[10px] font-bold text-slate-400">Select</span>
+                                      ) : c.minNeeded > 0 ? (
+                                        <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                                          +₹{c.minNeeded}
+                                        </span>
+                                      ) : (
+                                        <span className="text-[10px] font-bold text-slate-400">Item scope</span>
+                                      )}
+                                    </div>
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between text-xs pt-1">
+                        <span className="text-slate-600 dark:text-slate-400">Manual Discount (₹)</span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={posDiscount}
+                          onChange={(e) => {
+                            setPosDiscount(e.target.value);
+                            setPosVoucherCode("");
+                            setPosAppliedOfferMeta(null);
+                            setPosPromoMessage("");
+                          }}
+                          className="w-20 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2 py-1 text-xs text-right text-slate-900 dark:text-white focus:outline-none font-bold tabular-nums"
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>
 
-                {/* Footer with Grand Total & Generate Bill Button */}
-                <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                {/* Drawer Sticky Footer with Grand Total & Generate Bill Button */}
+                <div className="p-4 sm:p-5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/80 space-y-3 shrink-0">
                   <div className="space-y-1 text-xs">
                     <div className="flex justify-between text-slate-500 dark:text-slate-400">
                       <span>Subtotal:</span>
@@ -1579,7 +2634,7 @@ export default function DairyAdminStorePage() {
                         <span className="font-bold text-emerald-600 dark:text-emerald-400">+₹{posTaxDetails.taxAmount}</span>
                       </div>
                     )}
-                    <div className="flex justify-between text-base font-black text-slate-900 dark:text-white pt-1 border-t border-slate-200 dark:border-slate-800">
+                    <div className="flex justify-between text-base font-black text-slate-900 dark:text-white pt-1.5 border-t border-slate-200 dark:border-slate-800">
                       <span>Total Payable:</span>
                       <span className="text-emerald-600 dark:text-emerald-400">₹{posGrandTotal}</span>
                     </div>
@@ -1587,14 +2642,40 @@ export default function DairyAdminStorePage() {
 
                   <Button
                     onClick={handleCreatePosSale}
-                    disabled={posSubmitting || posCart.length === 0}
-                    className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl transition shadow-md shadow-emerald-600/20"
+                    disabled={
+                      posSubmitting ||
+                      posCart.length === 0 ||
+                      (posPaymentMethod === "farmer_milk_bill" && (!posFarmerData || !posMilkAdjustmentFeasible))
+                    }
+                    className={`w-full text-white font-bold py-2.5 rounded-xl transition shadow-md ${posPaymentMethod === "farmer_milk_bill"
+                        ? posFarmerData && posMilkAdjustmentFeasible
+                          ? "bg-purple-600 hover:bg-purple-500 shadow-purple-600/20"
+                          : "bg-slate-400 dark:bg-slate-700 cursor-not-allowed opacity-70"
+                        : "bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/20"
+                      }`}
                   >
                     {posSubmitting ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin mr-2" />
                         Generating Bill...
                       </>
+                    ) : posPaymentMethod === "farmer_milk_bill" ? (
+                      !posFarmerData ? (
+                        <>
+                          <Search className="w-4 h-4 mr-2" />
+                          Verify Farmer to Settle
+                        </>
+                      ) : !posMilkAdjustmentFeasible ? (
+                        <>
+                          <AlertTriangle className="w-4 h-4 mr-2" />
+                          Cannot Settle (Shortage: ₹{(posGrandTotal - posFarmerData.availableDairyCash).toFixed(2)})
+                        </>
+                      ) : (
+                        <>
+                          <Receipt className="w-4 h-4 mr-2" />
+                          Settle ₹{posGrandTotal} via Milk Adjustment
+                        </>
+                      )
                     ) : (
                       <>
                         <Receipt className="w-4 h-4 mr-2" />
@@ -1603,7 +2684,7 @@ export default function DairyAdminStorePage() {
                     )}
                   </Button>
                 </div>
-              </div>
+              </aside>
             </div>
           )}
 
@@ -1923,78 +3004,267 @@ export default function DairyAdminStorePage() {
           )}
 
           {/* ══════════════════════════════════════════════════════════════════════
-              TAB 5: COUPONS & PROMOTIONAL DISCOUNTS
+              TAB 5: COUPONS & PROMOTIONAL DISCOUNTS (SMART TARGETING ENGINE)
           ══════════════════════════════════════════════════════════════════════ */}
           {activeTab === "coupons" && (
-            <div className="space-y-4">
+            <div className="space-y-6">
+              {/* Header */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
                 <div>
                   <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
                     <Percent className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                    Coupons &amp; Promotional Codes
+                    Coupons &amp; Promotional Campaigns
                     {couponsLoading && <Loader2 className="w-4 h-4 animate-spin text-emerald-500 inline ml-1" />}
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Create promotional offers and discounts to boost retail sales in your dairy village
+                    Targeted offers for Walk-in POS &amp; Online Public Outlet with automated profit floor safety
                   </p>
                 </div>
 
                 <Button
-                  onClick={() => setIsCouponModalOpen(true)}
-                  className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-600/20 self-start sm:self-auto"
+                  onClick={handleOpenCreateCoupon}
+                  className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-600/20 self-start sm:self-auto flex items-center gap-1.5"
                 >
-                  <Plus className="w-4 h-4 mr-1.5" />
-                  Create Coupon Code
+                  <Plus className="w-4 h-4" />
+                  <span>Create Campaign Offer</span>
                 </Button>
               </div>
 
-              {/* Coupons List Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {coupons.map((c) => (
-                  <div
-                    key={c._id}
-                    className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex flex-col justify-between shadow-xs space-y-3"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-base font-black px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                          {c.code}
-                        </span>
-                        <button
-                          onClick={() => handleToggleCoupon(c)}
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${c.isActive
-                            ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
-                            : "bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
-                            }`}
-                        >
-                          {c.isActive ? "Active" : "Inactive"}
-                        </button>
-                      </div>
-                      <h4 className="font-bold text-sm text-slate-900 dark:text-white mt-2">{c.title || "Special Store Discount"}</h4>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        {c.discountType === "fixed" ? `Flat ₹${c.discountValue} OFF` : `${c.discountValue}% OFF`} on min order ₹{c.minOrderValue}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center justify-between border-t border-slate-100 dark:border-slate-800 pt-2 text-[11px] text-slate-400">
-                      <span>Used {c.timesUsed || 0} times</span>
-                      <button
-                        onClick={() =>
-                          setDeleteModal({
-                            isOpen: true,
-                            type: "coupon",
-                            item: c,
-                            loading: false,
-                          })
-                        }
-                        className="text-rose-500 hover:underline"
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </div>
-                ))}
+              {/* Metrics Summary Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="p-3 bg-white dark:bg-slate-900/90 rounded-2xl border border-slate-200 dark:border-slate-800">
+                  <span className="text-[10px] text-slate-400 block uppercase font-bold">Total Offers</span>
+                  <strong className="text-base text-slate-900 dark:text-white">{coupons.length}</strong>
+                  <p className="text-[10px] text-slate-500">Configured campaigns</p>
+                </div>
+                <div className="p-3 bg-white dark:bg-slate-900/90 rounded-2xl border border-slate-200 dark:border-slate-800">
+                  <span className="text-[10px] text-slate-400 block uppercase font-bold">Live &amp; Active</span>
+                  <strong className="text-base text-emerald-600 dark:text-emerald-400">
+                    {coupons.filter((c) => c.isActive).length}
+                  </strong>
+                  <p className="text-[10px] text-slate-500">Ready for redemption</p>
+                </div>
+                <div className="p-3 bg-white dark:bg-slate-900/90 rounded-2xl border border-slate-200 dark:border-slate-800">
+                  <span className="text-[10px] text-slate-400 block uppercase font-bold">Total Redeemed</span>
+                  <strong className="text-base text-slate-900 dark:text-white">
+                    {couponsMetrics.totalTimesUsed || coupons.reduce((sum, c) => sum + (c.timesUsed || 0), 0)}
+                  </strong>
+                  <p className="text-[10px] text-slate-500">Customer checkouts</p>
+                </div>
+                <div className="p-3 bg-white dark:bg-slate-900/90 rounded-2xl border border-slate-200 dark:border-slate-800">
+                  <span className="text-[10px] text-slate-400 block uppercase font-bold">Discount Disbursed</span>
+                  <strong className="text-base text-emerald-600 dark:text-emerald-400">
+                    ₹{couponsMetrics.totalDiscountDisbursed || 0}
+                  </strong>
+                  <p className="text-[10px] text-slate-500">Profit-safe savings</p>
+                </div>
               </div>
+
+              {/* Filters Bar: Channel & Audience */}
+              <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                {/* Channel Filter */}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-slate-400 font-bold text-[11px] mr-1">Channel:</span>
+                  {[
+                    { id: "all", label: "All Channels" },
+                    { id: "both", label: "🛍️ POS & Online" },
+                    { id: "pos", label: "🏪 POS Only" },
+                    { id: "public_outlet", label: "🌐 Online Only" },
+                  ].map((ch) => (
+                    <button
+                      key={ch.id}
+                      onClick={() => setCouponChannelFilter(ch.id)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${couponChannelFilter === ch.id
+                          ? "bg-emerald-600 text-white shadow-xs"
+                          : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200"
+                        }`}
+                    >
+                      {ch.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Audience Filter */}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-slate-400 font-bold text-[11px] mr-1">Audience:</span>
+                  {[
+                    { id: "all", label: "All" },
+                    { id: "new_user", label: "✨ New Users" },
+                    { id: "churn_winback", label: "🎉 Win-back" },
+                    { id: "high_value", label: "💎 VIP Club" },
+                    { id: "farmer_members", label: "🥛 Farmers" },
+                  ].map((aud) => (
+                    <button
+                      key={aud.id}
+                      onClick={() => setCouponAudienceFilter(aud.id)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${couponAudienceFilter === aud.id
+                          ? "bg-emerald-600 text-white shadow-xs"
+                          : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200"
+                        }`}
+                    >
+                      {aud.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Coupons Cards Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {coupons
+                  .filter((c) => {
+                    if (couponChannelFilter !== "all" && c.channel !== couponChannelFilter && c.channel !== "both") {
+                      return false;
+                    }
+                    if (couponAudienceFilter !== "all" && c.targetAudience !== couponAudienceFilter) {
+                      return false;
+                    }
+                    return true;
+                  })
+                  .map((c) => (
+                    <div
+                      key={c._id}
+                      className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 flex flex-col justify-between shadow-xs hover:shadow-md transition space-y-3"
+                    >
+                      <div className="space-y-2.5">
+                        {/* Header: Code & Active Toggle */}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-base font-black px-2.5 py-1 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                            {c.code}
+                          </span>
+                          <button
+                            onClick={() => handleToggleCoupon(c)}
+                            className={`text-[10px] font-black px-2.5 py-1 rounded-full transition ${c.isActive
+                                ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                                : "bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
+                              }`}
+                          >
+                            {c.isActive ? "🟢 Active" : "⚪ Inactive"}
+                          </button>
+                        </div>
+
+                        {/* Title & Description */}
+                        <div>
+                          <h4 className="font-black text-sm text-slate-900 dark:text-white line-clamp-1">
+                            {c.title || "Special Store Discount"}
+                          </h4>
+                          {c.description && (
+                            <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5">
+                              {c.description}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Badges Strip */}
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px] font-bold">
+                          {/* Channel Badge */}
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                            {c.channel === "pos" ? "🏪 POS Only" : c.channel === "public_outlet" ? "🌐 Online Only" : "🛍️ POS & Online"}
+                          </span>
+
+                          {/* Audience Badge */}
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                            {c.targetAudience === "new_user"
+                              ? "✨ 1st Order Welcome"
+                              : c.targetAudience === "churn_winback"
+                                ? `🎉 Win-back (${c.dormantDaysThreshold || 7}+ days)`
+                                : c.targetAudience === "high_value"
+                                  ? `💎 VIP Spenders (₹${c.minLifetimeSpend || 1000}+)`
+                                  : c.targetAudience === "farmer_members"
+                                    ? "🥛 Dairy Farmers"
+                                    : "👥 All Users"}
+                          </span>
+
+                          {/* Product Scope Badge */}
+                          <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                            {c.productScope === "specific_products"
+                              ? `🎯 ${(c.applicableProductIds || []).length} Selected Items`
+                              : c.productScope === "category"
+                                ? `🏷️ ${(c.applicableCategories || []).join(", ")}`
+                                : "📦 All Products"}
+                          </span>
+
+                          {/* Profit Safety Badge */}
+                          {c.protectMinSellingPrice !== false && (
+                            <span className="px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800" title="Guarantees discount never drops below product minimum floor price">
+                              🛡️ Floor Protected
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Discount Specs */}
+                        <div className="p-3 bg-slate-50 dark:bg-slate-950/60 rounded-xl border border-slate-100 dark:border-slate-800 text-xs space-y-1">
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Discount Benefit:</span>
+                            <strong className="text-emerald-600 dark:text-emerald-400 font-bold">
+                              {c.discountType === "fixed" ? `Flat ₹${c.discountValue} OFF` : `${c.discountValue}% OFF`}
+                              {c.maxDiscountAmount > 0 && ` (Max ₹${c.maxDiscountAmount})`}
+                            </strong>
+                          </div>
+                          <div className="flex justify-between text-[11px]">
+                            <span className="text-slate-400">Min Cart Value:</span>
+                            <span className="text-slate-700 dark:text-slate-300 font-semibold">
+                              {c.minOrderValue > 0 ? `₹${c.minOrderValue}` : "No min limit"}
+                            </span>
+                          </div>
+                          <div className="flex justify-between text-[11px]">
+                            <span className="text-slate-400">Per User Cap:</span>
+                            <span className="text-slate-700 dark:text-slate-300 font-semibold">
+                              {c.usageLimitPerUser || 1} redemption / user
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Footer: Stats & Actions */}
+                      <div className="flex items-center justify-between border-t border-slate-100 dark:border-slate-800 pt-3 text-[11px]">
+                        <span className="text-slate-500 dark:text-slate-400">
+                          Used <strong className="text-slate-800 dark:text-slate-200">{c.timesUsed || 0}</strong>
+                          {c.usageLimit ? ` / ${c.usageLimit}` : ""} times
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => handleOpenEditCoupon(c)}
+                            className="px-2.5 py-1 text-emerald-600 hover:text-emerald-500 font-bold hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded-lg transition"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            onClick={() =>
+                              setDeleteModal({
+                                isOpen: true,
+                                type: "coupon",
+                                item: c,
+                                loading: false,
+                              })
+                            }
+                            className="px-2.5 py-1 text-rose-500 hover:text-rose-600 font-bold hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+
+              {coupons.length === 0 && !couponsLoading && (
+                <div className="text-center py-12 bg-white dark:bg-slate-900/90 rounded-3xl border border-slate-200 dark:border-slate-800 p-8 space-y-3">
+                  <div className="w-12 h-12 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 flex items-center justify-center mx-auto">
+                    <Tag className="w-6 h-6" />
+                  </div>
+                  <h3 className="text-base font-black text-slate-900 dark:text-white">No Promo Offers Yet</h3>
+                  <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                    Create targeted coupons for new signups, dormant win-backs, or high-value VIP buyers to boost your store sales.
+                  </p>
+                  <Button
+                    onClick={handleOpenCreateCoupon}
+                    className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-600/20"
+                  >
+                    <Plus className="w-4 h-4 mr-1.5" />
+                    Create First Campaign
+                  </Button>
+                </div>
+              )}
             </div>
           )}
 
@@ -2374,6 +3644,204 @@ export default function DairyAdminStorePage() {
                 </div>
               </div>
 
+              {/* ══════════════════════════════════════════════════════════════
+                  FEATURED: PUBLIC STOREFRONT QR CODE & COUNTER STAND
+              ══════════════════════════════════════════════════════════════ */}
+              <div className="bg-gradient-to-br from-emerald-500/10 via-teal-500/5 to-transparent dark:from-emerald-950/40 dark:via-slate-900/60 dark:to-slate-900/90 border-2 border-emerald-500/30 dark:border-emerald-500/30 rounded-3xl p-6 sm:p-8 shadow-xl space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-emerald-500/20 pb-5">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="p-2 rounded-xl bg-emerald-600 text-white shadow-md shadow-emerald-600/30">
+                        <QrCode className="w-5 h-5" />
+                      </span>
+                      <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight">
+                        Public Store QR Code &amp; Counter Stand
+                      </h2>
+                      <span className="px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 flex items-center gap-1">
+                        <Sparkles className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                        <span>Featured Outlet</span>
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 max-w-2xl">
+                      Each admin store has a unique Public Store ID. Customers can scan this QR code with any smartphone camera, Google Lens, or UPI app to browse products and order directly from your dairy.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Button
+                      type="button"
+                      onClick={() => setIsQrStandeeOpen(true)}
+                      className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-600/20 px-4 py-2 flex items-center gap-1.5"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Print Standee Slip</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={handleDownloadQrCode}
+                      variant="outline"
+                      className="border-emerald-300 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-bold text-xs rounded-xl px-4 py-2 flex items-center gap-1.5"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download QR PNG</span>
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                  {/* Left: Scannable QR Frame */}
+                  <div className="lg:col-span-5 flex flex-col items-center">
+                    <div className="relative group p-4 sm:p-5 bg-white dark:bg-slate-900 rounded-3xl border-2 border-emerald-200 dark:border-emerald-800/80 shadow-lg text-center w-full max-w-xs transition-all hover:shadow-2xl">
+                      <div className="mb-3">
+                        <span className="inline-block px-3 py-1 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-black uppercase tracking-wider rounded-full border border-emerald-200 dark:border-emerald-800">
+                          🥛 {profile?.village || adminProfileForm.village || "Dairy Outlet"}
+                        </span>
+                        <h4 className="font-black text-sm sm:text-base text-slate-900 dark:text-white mt-1 line-clamp-1">
+                          {profile?.storeName || adminProfileForm.shopName || "Farm Fresh Dairy"}
+                        </h4>
+                      </div>
+
+                      <div className="p-3 bg-white rounded-2xl border border-slate-200 shadow-inner inline-block mx-auto">
+                        {qrCodeDataUrl ? (
+                          <img
+                            src={qrCodeDataUrl}
+                            alt="Public Storefront QR Code"
+                            className="w-48 h-48 sm:w-52 sm:h-52 object-contain block mx-auto rounded-lg"
+                          />
+                        ) : (
+                          <div className="w-48 h-48 flex flex-col items-center justify-center text-slate-400 gap-2">
+                            <Loader2 className="w-6 h-6 animate-spin text-emerald-600" />
+                            <span className="text-xs">Generating QR...</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="mt-3 flex items-center justify-center gap-1.5">
+                        <span className="text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 flex items-center gap-1.5">
+                          <span>ID:</span>
+                          <strong className="text-emerald-600 dark:text-emerald-400">
+                            {profile?.publicStoreId || "STORE-AUTO"}
+                          </strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const code = profile?.publicStoreId || "STORE-AUTO";
+                            navigator.clipboard.writeText(code);
+                            setCopiedStoreId(true);
+                            setTimeout(() => setCopiedStoreId(false), 2000);
+                            toast.success("Store ID copied to clipboard!");
+                          }}
+                          className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 transition"
+                          title="Copy Unique Store ID"
+                        >
+                          {copiedStoreId ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <CopyIcon className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-2">
+                        Scan with Phone Camera or Google Lens to order
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Right: Details & Direct Actions */}
+                  <div className="lg:col-span-7 space-y-4">
+                    <div className="bg-white/90 dark:bg-slate-900/90 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 space-y-3.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-500 dark:text-slate-400">Unique Public Store ID</span>
+                        <span className="font-mono text-xs font-black text-emerald-600 dark:text-emerald-400 px-2 py-0.5 bg-emerald-50 dark:bg-emerald-950/60 rounded border border-emerald-200 dark:border-emerald-800">
+                          {profile?.publicStoreId || "STORE-AUTO"}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-500 dark:text-slate-400">Storefront URL Handle</span>
+                        <span className="font-mono text-xs text-slate-800 dark:text-slate-200 font-semibold">
+                          /store/{profile?.slug || "—"}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-500 dark:text-slate-400">Direct Public Storefront URL</span>
+                        <div className="flex items-center gap-2 max-w-[65%]">
+                          <span className="text-xs text-slate-600 dark:text-slate-300 font-mono truncate">
+                            {typeof window !== "undefined" ? `${window.location.origin}/store/${profile?.slug || ""}` : `/store/${profile?.slug}`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const url = `${window.location.origin}/store/${profile?.slug || ""}`;
+                              navigator.clipboard.writeText(url);
+                              setCopiedStoreLink(true);
+                              setTimeout(() => setCopiedStoreLink(false), 2000);
+                              toast.success("Public store link copied to clipboard!");
+                            }}
+                            className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition shrink-0"
+                            title="Copy Store URL"
+                          >
+                            {copiedStoreLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <CopyIcon className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-500 dark:text-slate-400">Storefront Status</span>
+                        <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                          <span>{profile?.isOpen !== false ? "🟢 Live & Taking Orders" : "🔴 Temporarily Closed"}</span>
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-500 dark:text-slate-400">Delivery Coverage</span>
+                        <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                          {profile?.deliveryRadiusKm || 8} km radius ({(profile?.serviceVillages || []).length} villages)
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap sm:flex-nowrap gap-3 pt-1">
+                      {profile?.slug && (
+                        <a
+                          href={`/store/${profile.slug}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex-1 py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-600/20 text-center transition flex items-center justify-center gap-2"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Open Public Storefront</span>
+                        </a>
+                      )}
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          const url = `${window.location.origin}/store/${profile?.slug || ""}`;
+                          navigator.clipboard.writeText(url);
+                          setCopiedStoreLink(true);
+                          setTimeout(() => setCopiedStoreLink(false), 2000);
+                          toast.success("Public store link copied!");
+                        }}
+                        variant="outline"
+                        className="border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl px-4 py-2.5 flex items-center gap-2"
+                      >
+                        {copiedStoreLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <CopyIcon className="w-3.5 h-3.5" />}
+                        <span>{copiedStoreLink ? "Copied" : "Copy Link"}</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        onClick={() => setIsQrStandeeOpen(true)}
+                        variant="outline"
+                        className="border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-bold text-xs rounded-xl px-4 py-2.5 flex items-center gap-2 hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>Counter Standee</span>
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               {/* Connected Outlet & Quick Business Metrics */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 space-y-4 shadow-xs">
@@ -2382,6 +3850,12 @@ export default function DairyAdminStorePage() {
                     Connected Public Outlet Info
                   </h3>
                   <div className="space-y-2.5 text-xs">
+                    <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
+                      <span className="text-slate-500 dark:text-slate-400">Unique Public Store ID:</span>
+                      <strong className="font-mono text-emerald-600 dark:text-emerald-400">
+                        {profile?.publicStoreId || "—"}
+                      </strong>
+                    </div>
                     <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
                       <span className="text-slate-500 dark:text-slate-400">Storefront Outlet Handle:</span>
                       <strong className="font-mono text-emerald-600 dark:text-emerald-400">
@@ -2600,7 +4074,7 @@ export default function DairyAdminStorePage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Selling Price (₹) *</label>
                   <input
@@ -2619,6 +4093,20 @@ export default function DairyAdminStorePage() {
                     min="0"
                     value={productForm.mrp}
                     onChange={(e) => setProductForm({ ...productForm, mrp: Number(e.target.value) })}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    Min Floor (₹)
+                    <span className="text-[10px] text-emerald-600 block font-normal">Discount Floor</span>
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={productForm.minSellingPrice || ""}
+                    onChange={(e) => setProductForm({ ...productForm, minSellingPrice: Number(e.target.value) })}
+                    placeholder="Floor Price"
                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
                   />
                 </div>
@@ -2681,85 +4169,435 @@ export default function DairyAdminStorePage() {
       )}
 
       {/* ══════════════════════════════════════════════════════════════════════
-          CREATE COUPON MODAL
+          CREATE / EDIT COUPON MODAL (SMART PROMOTIONS ENGINE)
       ══════════════════════════════════════════════════════════════════════ */}
       {isCouponModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-2xl w-full p-6 space-y-5 shadow-2xl max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-              <h3 className="font-extrabold text-base text-slate-900 dark:text-white">Create New Coupon Code</h3>
+              <div className="flex items-center gap-2">
+                <span className="p-1.5 rounded-lg bg-emerald-600 text-white">
+                  <Percent className="w-4 h-4" />
+                </span>
+                <h3 className="font-extrabold text-base text-slate-900 dark:text-white">
+                  {editingCouponId ? "Edit Promotional Offer" : "Create Promotional Campaign Offer"}
+                </h3>
+              </div>
               <button
+                type="button"
                 onClick={() => setIsCouponModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-white"
+                className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-lg transition"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveCoupon} className="space-y-3">
-              <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Coupon Code *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. MILK50, DIWALI10"
-                  value={couponForm.code}
-                  onChange={(e) => setCouponForm({ ...couponForm, code: e.target.value.toUpperCase() })}
-                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white uppercase font-mono mt-1 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Offer Title</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Village Special Discount"
-                  value={couponForm.title}
-                  onChange={(e) => setCouponForm({ ...couponForm, title: e.target.value })}
-                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Discount Type</label>
-                  <select
-                    value={couponForm.discountType}
-                    onChange={(e) => setCouponForm({ ...couponForm, discountType: e.target.value })}
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
-                  >
-                    <option value="fixed">Flat Amount (₹)</option>
-                    <option value="percentage">Percentage (%)</option>
-                  </select>
+            <form onSubmit={handleSaveCoupon} className="space-y-4">
+              {/* SECTION 1: BASIC INFORMATION */}
+              <div className="space-y-3">
+                <h4 className="text-xs font-black uppercase tracking-wider text-slate-400">1. Campaign Identity</h4>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Coupon Code *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. WELCOME100, GHEE20"
+                      value={couponForm.code}
+                      onChange={(e) => setCouponForm({ ...couponForm, code: e.target.value.toUpperCase() })}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white uppercase font-mono mt-1 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Offer Title</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. First Order Welcome Gift"
+                      value={couponForm.title}
+                      onChange={(e) => setCouponForm({ ...couponForm, title: e.target.value })}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Badge Text</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. SPECIAL OFFER, 50% OFF"
+                      value={couponForm.badgeText}
+                      onChange={(e) => setCouponForm({ ...couponForm, badgeText: e.target.value })}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                    />
+                  </div>
                 </div>
+
                 <div>
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Discount Value *</label>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Campaign Description</label>
                   <input
-                    type="number"
-                    min="1"
-                    required
-                    value={couponForm.discountValue}
-                    onChange={(e) => setCouponForm({ ...couponForm, discountValue: Number(e.target.value) })}
+                    type="text"
+                    placeholder="Short description for customer checkout drawer & storefront banner"
+                    value={couponForm.description}
+                    onChange={(e) => setCouponForm({ ...couponForm, description: e.target.value })}
                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
                   />
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+              {/* SECTION 2: APPLICABLE CHANNEL (POS vs PUBLIC OUTLET) */}
+              <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <h4 className="text-xs font-black uppercase tracking-wider text-slate-400">2. Applicable Channel</h4>
+                <div className="grid grid-cols-3 gap-2.5">
+                  {[
+                    { id: "both", label: "🛍️ POS & Online", sub: "Works on counter POS & public storefront" },
+                    { id: "pos", label: "🏪 POS Counter Only", sub: "Walk-in cash/counter sales only" },
+                    { id: "public_outlet", label: "🌐 Online Only", sub: "Public web store deliveries & pickups" },
+                  ].map((ch) => (
+                    <div
+                      key={ch.id}
+                      onClick={() => setCouponForm({ ...couponForm, channel: ch.id })}
+                      className={`p-3 rounded-2xl border cursor-pointer transition ${couponForm.channel === ch.id
+                          ? "bg-emerald-500/10 border-emerald-500 dark:bg-emerald-950/40"
+                          : "bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 hover:border-slate-300"
+                        }`}
+                    >
+                      <strong className="text-xs block text-slate-900 dark:text-white">{ch.label}</strong>
+                      <p className="text-[10px] text-slate-500 mt-0.5">{ch.sub}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* SECTION 3: AUDIENCE SEGMENTATION */}
+              <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <h4 className="text-xs font-black uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>3. Target Audience Segmentation (Smart Targeting)</span>
+                </h4>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {[
+                    { id: "all", label: "👥 All Users", sub: "Everyone eligible" },
+                    { id: "new_user", label: "✨ New Users", sub: "1st order welcome gift" },
+                    { id: "churn_winback", label: "🎉 Win-back", sub: "Inactive users re-engagement" },
+                    { id: "high_value", label: "💎 VIP Club", sub: "High spenders loyalty" },
+                    { id: "farmer_members", label: "🥛 Milk Farmers", sub: "Registered suppliers" },
+                  ].map((aud) => (
+                    <div
+                      key={aud.id}
+                      onClick={() => setCouponForm({ ...couponForm, targetAudience: aud.id })}
+                      className={`p-2.5 rounded-xl border cursor-pointer text-center transition ${couponForm.targetAudience === aud.id
+                          ? "bg-emerald-500/10 border-emerald-500 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300"
+                          : "bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300"
+                        }`}
+                    >
+                      <strong className="text-xs block">{aud.label}</strong>
+                      <p className="text-[10px] text-slate-500 mt-0.5 line-clamp-1">{aud.sub}</p>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Conditional Audience Parameters */}
+                {couponForm.targetAudience === "churn_winback" && (
+                  <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-center justify-between gap-3 text-xs">
+                    <div>
+                      <strong className="text-amber-800 dark:text-amber-300 block font-bold">
+                        Win-back Dormancy Inactivity Threshold
+                      </strong>
+                      <span className="text-[11px] text-slate-500">
+                        Target customers who have not placed any order for at least these many days
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <input
+                        type="number"
+                        min="1"
+                        max="365"
+                        value={couponForm.dormantDaysThreshold}
+                        onChange={(e) => setCouponForm({ ...couponForm, dormantDaysThreshold: Number(e.target.value) })}
+                        className="w-16 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1 text-xs text-center font-bold"
+                      />
+                      <span className="text-xs font-bold text-slate-600">Days</span>
+                    </div>
+                  </div>
+                )}
+
+                {couponForm.targetAudience === "high_value" && (
+                  <div className="p-3 bg-purple-500/10 border border-purple-500/30 rounded-xl flex items-center justify-between gap-3 text-xs">
+                    <div>
+                      <strong className="text-purple-800 dark:text-purple-300 block font-bold">
+                        VIP Minimum Lifetime Spend
+                      </strong>
+                      <span className="text-[11px] text-slate-500">
+                        Available exclusively to customers who have spent at least this amount in your store
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-xs font-bold text-slate-600">₹</span>
+                      <input
+                        type="number"
+                        min="100"
+                        value={couponForm.minLifetimeSpend}
+                        onChange={(e) => setCouponForm({ ...couponForm, minLifetimeSpend: Number(e.target.value) })}
+                        className="w-20 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1 text-xs text-center font-bold"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* SECTION 4: PRODUCT SCOPE & TARGETING */}
+              <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <h4 className="text-xs font-black uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                  <Tag className="w-3.5 h-3.5 text-blue-600" />
+                  <span>4. Product Targeting Scope</span>
+                </h4>
+                <div className="grid grid-cols-3 gap-2.5">
+                  {[
+                    { id: "all_products", label: "📦 All Inventory Items", sub: "Applies to entire catalog" },
+                    { id: "specific_products", label: "🎯 Specific Products", sub: "Select individual dairy or feed items" },
+                    { id: "category", label: "🏷️ Whole Category", sub: "Select dairy, feed, or kirana" },
+                  ].map((sc) => (
+                    <div
+                      key={sc.id}
+                      onClick={() => setCouponForm({ ...couponForm, productScope: sc.id })}
+                      className={`p-2.5 rounded-xl border cursor-pointer transition ${couponForm.productScope === sc.id
+                          ? "bg-blue-500/10 border-blue-500 dark:bg-blue-950/40 text-blue-800 dark:text-blue-300"
+                          : "bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300"
+                        }`}
+                    >
+                      <strong className="text-xs block">{sc.label}</strong>
+                      <p className="text-[10px] text-slate-500 mt-0.5">{sc.sub}</p>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Specific Products Picker */}
+                {couponForm.productScope === "specific_products" && (
+                  <div className="p-3 bg-slate-50 dark:bg-slate-950/80 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                        Selected Products ({couponForm.applicableProductIds.length})
+                      </span>
+                      <input
+                        type="text"
+                        placeholder="Search product..."
+                        value={couponProductSearch}
+                        onChange={(e) => setCouponProductSearch(e.target.value)}
+                        className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs w-44"
+                      />
+                    </div>
+                    <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+                      {products
+                        .filter((p) =>
+                          couponProductSearch
+                            ? p.name.toLowerCase().includes(couponProductSearch.toLowerCase())
+                            : true
+                        )
+                        .map((prod) => {
+                          const isSelected = couponForm.applicableProductIds.includes(prod._id);
+                          return (
+                            <label
+                              key={prod._id}
+                              className={`flex items-center justify-between p-2 rounded-xl border cursor-pointer text-xs transition ${isSelected
+                                  ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 text-emerald-900 dark:text-emerald-200"
+                                  : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-300"
+                                }`}
+                            >
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="checkbox"
+                                  checked={isSelected}
+                                  onChange={(e) => {
+                                    if (e.target.checked) {
+                                      setCouponForm({
+                                        ...couponForm,
+                                        applicableProductIds: [...couponForm.applicableProductIds, prod._id],
+                                      });
+                                    } else {
+                                      setCouponForm({
+                                        ...couponForm,
+                                        applicableProductIds: couponForm.applicableProductIds.filter((id) => id !== prod._id),
+                                      });
+                                    }
+                                  }}
+                                  className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500"
+                                />
+                                <span className="font-semibold">{prod.name}</span>
+                                <span className="text-[10px] text-slate-400 capitalize">({prod.category})</span>
+                              </div>
+                              <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                                ₹{prod.price}
+                                {prod.minSellingPrice > 0 && (
+                                  <span className="text-[10px] text-slate-400 font-normal ml-1">
+                                    (Floor: ₹{prod.minSellingPrice})
+                                  </span>
+                                )}
+                              </span>
+                            </label>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Category Picker */}
+                {couponForm.productScope === "category" && (
+                  <div className="flex items-center gap-4 p-3 bg-slate-50 dark:bg-slate-950/80 rounded-2xl border border-slate-200 dark:border-slate-800 text-xs">
+                    {[
+                      { id: "dairy", label: "🥛 Dairy Products" },
+                      { id: "farming", label: "🌾 Cattle Feed & Farm" },
+                      { id: "kirana", label: "🛒 Kirana & Daily Grocery" },
+                    ].map((cat) => {
+                      const isChecked = (couponForm.applicableCategories || []).includes(cat.id);
+                      return (
+                        <label key={cat.id} className="flex items-center gap-1.5 cursor-pointer font-bold">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={(e) => {
+                              const curr = couponForm.applicableCategories || [];
+                              if (e.target.checked) {
+                                setCouponForm({ ...couponForm, applicableCategories: [...curr, cat.id] });
+                              } else {
+                                setCouponForm({ ...couponForm, applicableCategories: curr.filter((c) => c !== cat.id) });
+                              }
+                            }}
+                            className="w-4 h-4 rounded text-emerald-600"
+                          />
+                          <span>{cat.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* SECTION 5: DISCOUNT SPECIFICATIONS & PROFIT PROTECTION */}
+              <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <h4 className="text-xs font-black uppercase tracking-wider text-slate-400">5. Discount &amp; Margin Rules</h4>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Discount Type</label>
+                    <select
+                      value={couponForm.discountType}
+                      onChange={(e) => setCouponForm({ ...couponForm, discountType: e.target.value })}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                    >
+                      <option value="fixed">Flat Amount (₹)</option>
+                      <option value="percentage">Percentage (%)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Discount Value *</label>
+                    <input
+                      type="number"
+                      min="1"
+                      required
+                      value={couponForm.discountValue}
+                      onChange={(e) => setCouponForm({ ...couponForm, discountValue: Number(e.target.value) })}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Min Cart Order (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={couponForm.minOrderValue}
+                      onChange={(e) => setCouponForm({ ...couponForm, minOrderValue: Number(e.target.value) })}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Max Cap (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      disabled={couponForm.discountType !== "percentage"}
+                      placeholder={couponForm.discountType === "percentage" ? "e.g. 150" : "N/A for flat"}
+                      value={couponForm.maxDiscountAmount || ""}
+                      onChange={(e) => setCouponForm({ ...couponForm, maxDiscountAmount: Number(e.target.value) })}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none disabled:opacity-50"
+                    />
+                  </div>
+                </div>
+
+                {/* Profit Margin Floor Protection Switch */}
+                <div className="p-3 rounded-2xl bg-teal-500/10 border border-teal-500/30 flex items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-5 h-5 text-teal-600 dark:text-teal-400 shrink-0" />
+                    <div>
+                      <strong className="text-teal-900 dark:text-teal-200 font-bold block">
+                        Profit Margin Floor Protection (Automated Margin Guard)
+                      </strong>
+                      <p className="text-[11px] text-teal-700 dark:text-teal-300">
+                        Automatically clamps the discount so no product is ever sold below its Minimum Selling Price or cost floor.
+                      </p>
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={couponForm.protectMinSellingPrice}
+                    onChange={(e) => setCouponForm({ ...couponForm, protectMinSellingPrice: e.target.checked })}
+                    className="w-5 h-5 rounded text-teal-600 focus:ring-teal-500 shrink-0"
+                  />
+                </div>
+              </div>
+
+              {/* SECTION 6: LIMITS & SCHEDULING */}
+              <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <h4 className="text-xs font-black uppercase tracking-wider text-slate-400">6. Limits &amp; Scheduling</h4>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Redemption Per User</label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={couponForm.usageLimitPerUser}
+                      onChange={(e) => setCouponForm({ ...couponForm, usageLimitPerUser: Number(e.target.value) })}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Total Campaign Limit</label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={couponForm.usageLimit}
+                      onChange={(e) => setCouponForm({ ...couponForm, usageLimit: Number(e.target.value) })}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Expiry Date</label>
+                    <input
+                      type="date"
+                      value={couponForm.validTill}
+                      onChange={(e) => setCouponForm({ ...couponForm, validTill: e.target.value })}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* FORM ACTIONS */}
+              <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-200 dark:border-slate-800">
                 <Button
                   type="button"
                   variant="outline"
                   onClick={() => setIsCouponModalOpen(false)}
-                  className="border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs rounded-xl"
+                  className="border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs rounded-xl px-4 py-2"
                 >
                   Cancel
                 </Button>
                 <Button
                   type="submit"
                   disabled={couponSubmitting}
-                  className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-xs"
+                  className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-600/20 px-6 py-2"
                 >
-                  {couponSubmitting ? "Creating..." : "Save Coupon"}
+                  {couponSubmitting
+                    ? "Saving Campaign..."
+                    : editingCouponId
+                      ? "Update Promotional Offer"
+                      : "Launch Promotional Campaign"}
                 </Button>
               </div>
             </form>
@@ -2875,6 +4713,115 @@ export default function DairyAdminStorePage() {
                   WhatsApp
                 </a>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ══════════════════════════════════════════════════════════════════════
+          PUBLIC STORE COUNTER STANDEE & QR CODE MODAL
+      ══════════════════════════════════════════════════════════════════════ */}
+      {isQrStandeeOpen && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 space-y-5 shadow-2xl relative">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <span className="p-1.5 rounded-lg bg-emerald-600 text-white">
+                  <QrCode className="w-4 h-4" />
+                </span>
+                <h3 className="font-extrabold text-base text-slate-900 dark:text-white">
+                  Store Counter Standee
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsQrStandeeOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-lg transition"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Standee Preview Card */}
+            <div className="p-6 bg-slate-50 dark:bg-slate-950/70 rounded-2xl border-2 border-emerald-500/40 text-center space-y-3.5 shadow-inner">
+              <div className="inline-block px-3 py-1 bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[10px] font-black uppercase tracking-wider rounded-full border border-emerald-300 dark:border-emerald-800">
+                🥛 Pure Farm Fresh Dairy &amp; Feed
+              </div>
+              <div>
+                <h2 className="text-xl font-black text-slate-900 dark:text-white">
+                  {profile?.storeName || adminProfileForm.shopName || "Farm Fresh Dairy Outlet"}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  📍 {profile?.village || adminProfileForm.village || "Main Village"}
+                  {(profile?.phone || adminProfileForm.mobile) && ` • 📞 ${profile?.phone || adminProfileForm.mobile}`}
+                </p>
+              </div>
+
+              <div className="inline-block font-mono text-[11px] font-bold px-3 py-1 bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 rounded-lg border border-slate-200 dark:border-slate-800 shadow-xs">
+                Public Store ID: <strong>{profile?.publicStoreId || "STORE-AUTO"}</strong>
+              </div>
+
+              {/* QR Image Box */}
+              <div className="p-4 bg-white rounded-2xl border-2 border-slate-200 shadow-md inline-block mx-auto">
+                {qrCodeDataUrl ? (
+                  <img
+                    src={qrCodeDataUrl}
+                    alt="Storefront QR Code"
+                    className="w-52 h-52 object-contain block mx-auto rounded-lg"
+                  />
+                ) : (
+                  <div className="w-52 h-52 flex flex-col items-center justify-center text-slate-400 gap-2">
+                    <Loader2 className="w-6 h-6 animate-spin text-emerald-600" />
+                    <span className="text-xs">Loading QR...</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <h4 className="text-sm font-extrabold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide">
+                  📲 Scan to Order Online
+                </h4>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400 max-w-xs mx-auto">
+                  Scan with your phone camera, Google Lens, or UPI app to order pure milk, ghee, paneer, and cattle feed.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 pt-1 text-[10px] font-bold text-slate-600 dark:text-slate-400">
+                <div className="p-1.5 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800">
+                  🚚 Village Delivery
+                </div>
+                <div className="p-1.5 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800">
+                  ⚡ Counter Pickup
+                </div>
+                <div className="p-1.5 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800">
+                  💳 UPI / Cash
+                </div>
+              </div>
+
+              <div className="text-[10px] font-mono text-slate-400 truncate pt-1 border-t border-slate-200 dark:border-slate-800">
+                {typeof window !== "undefined" ? `${window.location.origin}/store/${profile?.slug || ""}` : `/store/${profile?.slug}`}
+              </div>
+            </div>
+
+            {/* Modal Actions */}
+            <div className="flex items-center gap-3 pt-2">
+              <Button
+                type="button"
+                onClick={handlePrintStandee}
+                className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-600/20 py-2.5 flex items-center justify-center gap-1.5"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print Standee (A5 / Table)</span>
+              </Button>
+              <Button
+                type="button"
+                onClick={handleDownloadQrCode}
+                variant="outline"
+                className="border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl py-2.5 flex items-center justify-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download PNG</span>
+              </Button>
             </div>
           </div>
         </div>

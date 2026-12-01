@@ -21,6 +21,15 @@ const storeProfileSchema = new mongoose.Schema(
       trim: true,
       lowercase: true,
     },
+    // Unique Public Store Identifier for QR Code scanning & direct outlet routing (e.g. STORE-B3218C)
+    publicStoreId: {
+      type: String,
+      unique: true,
+      sparse: true,
+      trim: true,
+      uppercase: true,
+      index: true,
+    },
     tagline: {
       type: String,
       default: "Pure Farm Fresh Dairy, Cattle Feed & Daily Essentials",

@@ -11,6 +11,7 @@ const mongoose = require("mongoose");
 const { farmerModel } = require("../Farmer/farmer.model");
 const { AdminModel } = require("../Admin/admin.model");
 const { SprintBillingModel } = require("./sprintBilling.model");
+const StoreOrderModel = require("../Store/models/storeOrder.model");
 const { generateBillingPdf, generateBillingPdfBuffer } = require("../utils/pdfGenerator");
 const {
   billingEmailHtml,
@@ -384,13 +385,45 @@ exports.getTenDayBilling = async (req, res) => {
       .select("_id name mobile village farmerMemberId memberId status")
       .lean();
 
+    // Query unsettled store adjustments for active farmers
+    const unsettledAdjustments = await StoreOrderModel.aggregate([
+      {
+        $match: {
+          adminId,
+          paymentMethod: "farmer_milk_bill",
+          orderStatus: { $ne: "cancelled" },
+          adjustmentSettled: { $ne: true },
+        },
+      },
+      {
+        $group: {
+          _id: "$farmerId",
+          totalAdjustment: { $sum: "$grandTotal" },
+          adjustmentCount: { $sum: 1 },
+        },
+      },
+    ]);
+    const adjMap = new Map(unsettledAdjustments.map((a) => [String(a._id), a]));
+
     const billingMap = new Map(
       farmersWithEntries.map((row) => [String(row.farmerId), row])
     );
 
     const farmers = activeFarmers.map((farmer) => {
       const existing = billingMap.get(String(farmer._id));
-      if (existing) return existing;
+      const adj = adjMap.get(String(farmer._id));
+      const storeAdjustment = adj ? Number(adj.totalAdjustment.toFixed(2)) : 0;
+      const adjustmentCount = adj ? adj.adjustmentCount : 0;
+
+      if (existing) {
+        const netPayable = Math.max(0, Number((existing.totalAmount - storeAdjustment).toFixed(2)));
+        return {
+          ...existing,
+          storeAdjustment,
+          adjustmentCount,
+          netPayable,
+        };
+      }
       return {
         farmerId: farmer._id,
         farmerMemberId: farmer.farmerMemberId || farmer.memberId || "",
@@ -399,6 +432,9 @@ exports.getTenDayBilling = async (req, res) => {
         village: farmer.village || "",
         totalLiters: 0,
         totalAmount: 0,
+        storeAdjustment: 0,
+        adjustmentCount: 0,
+        netPayable: 0,
         avgFat: 0,
         avgSnf: 0,
         totalEntries: 0,
@@ -582,6 +618,27 @@ exports.getBillingSlipData = async (req, res) => {
       avgRate: totalLiters > 0 ? parseFloat((totalAmount / totalLiters).toFixed(2)) : 0,
     };
 
+    // ── Fetch store adjustments for billing slip ─────────────────────────
+    const slipAdjustments = await StoreOrderModel.find({
+      adminId,
+      farmerId: new mongoose.Types.ObjectId(farmerId),
+      paymentMethod: "farmer_milk_bill",
+      orderStatus: { $ne: "cancelled" },
+      adjustmentSettled: { $ne: true },
+    }).select("orderNumber grandTotal items billDateStr").lean();
+
+    const slipStoreAdjustments = slipAdjustments.reduce((s, o) => s + (Number(o.grandTotal) || 0), 0);
+    const netSlipAmount = Math.max(0, Number((totalAmount - slipStoreAdjustments).toFixed(2)));
+
+    summary.grossMilkAmount = summary.totalAmount;
+    summary.storeAdjustments = slipStoreAdjustments;
+    summary.netPayable = netSlipAmount;
+    summary.adjustedOrders = slipAdjustments.map((o) => ({
+      orderNumber: o.orderNumber,
+      amount: o.grandTotal,
+      billDate: o.billDateStr,
+    }));
+
     return res.status(200).json({
       success: true,
       data: {
@@ -714,6 +771,27 @@ exports.generateBillingSlipPdf = async (req, res) => {
       avgRate: totalLiters > 0 ? parseFloat((totalAmount / totalLiters).toFixed(2)) : 0,
     };
 
+    // ── Fetch store adjustments for billing slip ─────────────────────────
+    const slipAdjustments = await StoreOrderModel.find({
+      adminId,
+      farmerId: new mongoose.Types.ObjectId(farmerId),
+      paymentMethod: "farmer_milk_bill",
+      orderStatus: { $ne: "cancelled" },
+      adjustmentSettled: { $ne: true },
+    }).select("orderNumber grandTotal items billDateStr").lean();
+
+    const slipStoreAdjustments = slipAdjustments.reduce((s, o) => s + (Number(o.grandTotal) || 0), 0);
+    const netSlipAmount = Math.max(0, Number((totalAmount - slipStoreAdjustments).toFixed(2)));
+
+    summary.grossMilkAmount = summary.totalAmount;
+    summary.storeAdjustments = slipStoreAdjustments;
+    summary.netPayable = netSlipAmount;
+    summary.adjustedOrders = slipAdjustments.map((o) => ({
+      orderNumber: o.orderNumber,
+      amount: o.grandTotal,
+      billDate: o.billDateStr,
+    }));
+
     const pdfData = {
       adminShopName: req.admin.shopName || "Milkify Dairy",
       dateRange: { startDate, endDate },
@@ -832,6 +910,27 @@ exports.sendBillingEmail = async (req, res) => {
       avgSnf: parseFloat((totalSnf / count).toFixed(2)),
       avgRate: totalLiters > 0 ? parseFloat((totalAmount / totalLiters).toFixed(2)) : 0,
     };
+
+    // ── Fetch store adjustments for billing slip ─────────────────────────
+    const slipAdjustments = await StoreOrderModel.find({
+      adminId,
+      farmerId: new mongoose.Types.ObjectId(farmerId),
+      paymentMethod: "farmer_milk_bill",
+      orderStatus: { $ne: "cancelled" },
+      adjustmentSettled: { $ne: true },
+    }).select("orderNumber grandTotal items billDateStr").lean();
+
+    const slipStoreAdjustments = slipAdjustments.reduce((s, o) => s + (Number(o.grandTotal) || 0), 0);
+    const netSlipAmount = Math.max(0, Number((totalAmount - slipStoreAdjustments).toFixed(2)));
+
+    summary.grossMilkAmount = summary.totalAmount;
+    summary.storeAdjustments = slipStoreAdjustments;
+    summary.netPayable = netSlipAmount;
+    summary.adjustedOrders = slipAdjustments.map((o) => ({
+      orderNumber: o.orderNumber,
+      amount: o.grandTotal,
+      billDate: o.billDateStr,
+    }));
 
     const pdfData = {
       adminShopName: req.admin.shopName || "Milkify Dairy",
@@ -1017,6 +1116,27 @@ exports.getFarmerBillingBreakdown = async (req, res) => {
 
     const farmerMemberId = farmer?.farmerMemberId || farmer?.memberId || "#" + String(farmerId).slice(-6).toUpperCase();
 
+    // ── Fetch Store Milk Adjustments (Deductions) ────────────────────────
+    let storeAdjustmentOrders = [];
+    if (paymentId && mongoose.Types.ObjectId.isValid(paymentId)) {
+      storeAdjustmentOrders = await StoreOrderModel.find({
+        adminId,
+        adjustmentPaymentId: new mongoose.Types.ObjectId(paymentId),
+      }).select("orderNumber grandTotal items billDateStr createdAt").lean();
+    } else {
+      storeAdjustmentOrders = await StoreOrderModel.find({
+        adminId,
+        farmerId: new mongoose.Types.ObjectId(farmerId),
+        paymentMethod: "farmer_milk_bill",
+        orderStatus: { $ne: "cancelled" },
+        adjustmentSettled: { $ne: true },
+      }).select("orderNumber grandTotal items billDateStr createdAt").lean();
+    }
+
+    const totalStoreAdjustments = storeAdjustmentOrders.reduce((s, o) => s + (Number(o.grandTotal) || 0), 0);
+    const grossMilkAmount = Number(totals.totalAmount.toFixed(2));
+    const netPayable = Math.max(0, Number((grossMilkAmount - totalStoreAdjustments).toFixed(2)));
+
     return res.status(200).json({
       success: true,
       data: {
@@ -1028,12 +1148,28 @@ exports.getFarmerBillingBreakdown = async (req, res) => {
         windowStart: startDate || windowStart.toISOString().split("T")[0],
         windowEnd: endDate || windowEnd.toISOString().split("T")[0],
         entries,
+        grossMilkAmount,
+        totalStoreAdjustments,
+        netPayable,
+        storeAdjustments: {
+          totalAmount: totalStoreAdjustments,
+          count: storeAdjustmentOrders.length,
+          orders: storeAdjustmentOrders.map((o) => ({
+            orderNumber: o.orderNumber,
+            billDate: o.billDateStr || (o.createdAt ? new Date(o.createdAt).toISOString().slice(0, 10) : ""),
+            amount: o.grandTotal,
+            items: (o.items || []).map((i) => `${i.name} (x${i.quantity})`).join(", "),
+          })),
+        },
         summary: {
           totalEntries: totals.totalEntries,
           paidEntries: totals.paidEntries,
           unpaidEntries: totals.unpaidEntries,
           totalLiters: Number(totals.totalLiters.toFixed(3)),
           totalAmount: Number(totals.totalAmount.toFixed(2)),
+          grossMilkAmount,
+          totalStoreAdjustments,
+          netPayable,
           paidAmount: Number(totals.paidAmount.toFixed(2)),
           unpaidAmount: Number(totals.unpaidAmount.toFixed(2)),
           paidLiters: Number(totals.paidLiters.toFixed(3)),

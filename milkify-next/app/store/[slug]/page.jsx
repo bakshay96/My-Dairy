@@ -266,9 +266,15 @@ export default function PublicStorePage({ params }) {
         setProducts(prodRes.data.products || []);
       }
 
-      // Fetch active offers and coupons
+      // Fetch active offers and personalized coupons
       try {
-        const couponRes = await axios.get(`${API_BASE}/store/public/outlet/${slug}/coupons`);
+        const userMobile = customerUser?.mobile || recipientPhone || "";
+        const queryParams = new URLSearchParams({
+          channel: "public_outlet",
+          ...(userMobile ? { mobile: userMobile } : {}),
+          ...(customerUser?._id ? { customerId: customerUser._id } : {}),
+        });
+        const couponRes = await axios.get(`${API_BASE}/store/public/outlet/${slug}/coupons?${queryParams.toString()}`);
         if (couponRes.data?.success) {
           setOutletCoupons(couponRes.data.coupons || []);
         }
@@ -524,7 +530,17 @@ export default function PublicStorePage({ params }) {
       const res = await axios.post(`${API_BASE}/store/public/coupon/validate`, {
         code,
         cartAmount: subtotal,
+        items: cart.map((it) => ({
+          productId: it._id,
+          name: it.name,
+          price: it.price,
+          quantity: it.quantity,
+          category: it.category,
+        })),
         outletSlug: slug,
+        channel: "public_outlet",
+        mobile: customerUser?.mobile || recipientPhone || "",
+        customerId: customerUser?._id || null,
       });
 
       if (res.data?.success && res.data.coupon) {
@@ -532,6 +548,8 @@ export default function PublicStorePage({ params }) {
           code: res.data.coupon.code,
           discount: res.data.coupon.discountAmount,
           description: res.data.coupon.title || `Special offer on ${store?.storeName || "order"}`,
+          isMarginProtected: res.data.coupon.isMarginProtected,
+          audienceBadge: res.data.coupon.audienceBadge,
         });
         toast.success(res.data.message || `Coupon '${code}' applied!`);
         setVoucherInput("");
@@ -1758,9 +1776,16 @@ export default function PublicStorePage({ params }) {
                         <span className="font-mono text-sm font-black tracking-wider text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1 rounded-xl border border-emerald-200 dark:border-emerald-800">
                           {c.code}
                         </span>
-                        <span className="text-xs font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
-                          {c.badgeText || (c.discountType === "percentage" ? `${c.discountValue}% OFF` : `₹${c.discountValue} OFF`)}
-                        </span>
+                        <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                          {c.audienceBadge && (
+                            <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                              {c.audienceBadge}
+                            </span>
+                          )}
+                          <span className="text-xs font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                            {c.discountType === "percentage" ? `${c.discountValue}% OFF` : `₹${c.discountValue} OFF`}
+                          </span>
+                        </div>
                       </div>
                       <h4 className="font-extrabold text-slate-900 dark:text-white text-base">
                         {c.title || (c.discountType === "percentage" ? `${c.discountValue}% Discount` : `Flat ₹${c.discountValue} Off`)}
@@ -1774,6 +1799,14 @@ export default function PublicStorePage({ params }) {
                         <span className="font-medium text-slate-600 dark:text-slate-400">
                           {c.minOrderValue > 0 ? `Min order: ₹${c.minOrderValue}` : "No min order limit"}
                         </span>
+                        {c.productBadge && c.productBadge !== "All Products" && (
+                          <>
+                            <span>•</span>
+                            <span className="text-blue-600 dark:text-blue-400 font-medium">
+                              {c.productBadge}
+                            </span>
+                          </>
+                        )}
                         {c.validTill && (
                           <>
                             <span>•</span>
@@ -2371,7 +2404,7 @@ export default function PublicStorePage({ params }) {
                         <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                           {outletCoupons.map((c) => {
                             const isApplied = appliedVoucher?.code === c.code;
-                            const isEligible = !c.minOrderValue || subtotal >= c.minOrderValue;
+                            const isEligible = c.isEligible !== false && (!c.minOrderValue || subtotal >= c.minOrderValue);
                             return (
                               <div
                                 key={c._id || c.code}
@@ -2382,10 +2415,15 @@ export default function PublicStorePage({ params }) {
                                 }`}
                               >
                                 <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-1.5">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
                                     <span className="font-mono font-black text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-900/50 px-2 py-0.5 rounded-md border border-emerald-300 dark:border-emerald-700">
                                       {c.code}
                                     </span>
+                                    {c.audienceBadge && (
+                                      <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
+                                        {c.audienceBadge}
+                                      </span>
+                                    )}
                                     <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">
                                       {c.title || (c.discountType === "percentage" ? `${c.discountValue}% OFF` : `₹${c.discountValue} OFF`)}
                                     </span>
@@ -2393,9 +2431,14 @@ export default function PublicStorePage({ params }) {
                                   <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
                                     {c.minOrderValue > 0 ? `Min cart: ₹${c.minOrderValue}` : "No minimum order"} •{" "}
                                     {c.discountType === "percentage" ? `Get ${c.discountValue}% discount` : `Save flat ₹${c.discountValue}`}
+                                    {c.productBadge && c.productBadge !== "All Products" && (
+                                      <span className="text-blue-600 dark:text-blue-400 ml-1">
+                                        ({c.productBadge})
+                                      </span>
+                                    )}
                                     {!isEligible && (
                                       <span className="text-amber-600 dark:text-amber-400 font-semibold ml-1">
-                                        (Add ₹{c.minOrderValue - subtotal} more)
+                                        {c.ineligibilityReason || (subtotal < c.minOrderValue ? `(Add ₹${c.minOrderValue - subtotal} more)` : "")}
                                       </span>
                                     )}
                                   </p>

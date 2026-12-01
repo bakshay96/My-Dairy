@@ -14,7 +14,8 @@ import {
   History, 
   ReceiptIndianRupee,
   Tag,
-  FileText
+  FileText,
+  ShoppingBag,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 
@@ -129,6 +130,25 @@ export default function PaymentModal({ farmer, isOpen, onClose, onSuccess, start
   const buffaloAmount = buffaloEntries.reduce((s, e) => s + Number(e.calculatedAmount || 0), 0);
   const buffaloRate = buffaloLiters > 0 ? buffaloAmount / buffaloLiters : 0;
 
+  // ── Store Milk Adjustments (POS Counter Deductions) ─────────────────────
+  const storeAdjustments = breakdownData?.storeAdjustments?.orders || [];
+  const storeAdjustmentTotal = Number(
+    breakdownData?.storeAdjustments?.totalAmount ||
+    breakdownData?.totalStoreAdjustments ||
+    farmer.storeAdjustment ||
+    0
+  );
+  const grossMilkTotal = Number(
+    breakdownData?.grossMilkAmount ||
+    breakdownData?.summary?.totalAmount ||
+    farmer.totalAmount ||
+    0
+  );
+  const netPayableAmount =
+    breakdownData?.netPayable !== undefined
+      ? Number(breakdownData.netPayable)
+      : Math.max(0, grossMilkTotal - storeAdjustmentTotal);
+
   // ── Render Directly to document.body via Portal ─────────────────────────
   return createPortal(
     <div className="fixed inset-0 z-[99999] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 md:p-6 overflow-hidden animate-in fade-in duration-200">
@@ -183,7 +203,12 @@ export default function PaymentModal({ farmer, isOpen, onClose, onSuccess, start
               </div>
               <h4 className="text-2xl font-black text-slate-900 dark:text-white">Settlement Completed!</h4>
               <p className="text-sm text-slate-600 dark:text-slate-400 max-w-sm">
-                Successfully recorded payment of <strong className="text-emerald-600">{formatRupees(farmer.totalAmount)}</strong> for <strong>{farmer.farmerName}</strong>.
+                Successfully recorded net cash disbursal of <strong className="text-emerald-600">{formatRupees(netPayableAmount)}</strong> for <strong>{farmer.farmerName}</strong>.
+                {storeAdjustmentTotal > 0 && (
+                  <span className="block text-xs text-amber-700 dark:text-amber-400 mt-1 font-semibold">
+                    (Gross Milk: {formatRupees(grossMilkTotal)} less Store Adjustments: {formatRupees(storeAdjustmentTotal)})
+                  </span>
+                )}
               </p>
               <span className="text-xs font-mono text-slate-400">Cycle collection records updated to PAID</span>
             </div>
@@ -198,11 +223,21 @@ export default function PaymentModal({ farmer, isOpen, onClose, onSuccess, start
                   <div className="flex items-center justify-between">
                     <div>
                       <span className="text-[11px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400 block mb-0.5">
-                        Net Amount Payable (एकूण रक्कम)
+                        Net Cash Disbursal (निव्वळ अदा रक्कम)
                       </span>
                       <div className="text-3xl sm:text-4xl font-black text-slate-900 dark:text-white">
-                        {formatRupees(farmer.totalAmount)}
+                        {formatRupees(netPayableAmount)}
                       </div>
+                      {storeAdjustmentTotal > 0 && (
+                        <div className="flex items-center gap-2 mt-1.5 text-[11px] font-bold">
+                          <span className="text-slate-500 dark:text-slate-400">
+                            Milk: <strong className="text-slate-700 dark:text-slate-200">{formatRupees(grossMilkTotal)}</strong>
+                          </span>
+                          <span className="text-rose-600 dark:text-rose-400">
+                            Store Adj: <strong>-{formatRupees(storeAdjustmentTotal)}</strong>
+                          </span>
+                        </div>
+                      )}
                     </div>
                     <div className="text-right">
                       <span className="text-[10px] font-bold text-slate-400 uppercase block">Cycle Volume</span>
@@ -315,7 +350,7 @@ export default function PaymentModal({ farmer, isOpen, onClose, onSuccess, start
                       </>
                     ) : (
                       <>
-                        <IndianRupee className="h-4 w-4" /> Disburse & Settle {formatRupees(farmer.totalAmount)} (Cash)
+                        <IndianRupee className="h-4 w-4" /> Disburse &amp; Settle {formatRupees(netPayableAmount)} (Cash)
                       </>
                     )}
                   </Button>
@@ -341,6 +376,22 @@ export default function PaymentModal({ farmer, isOpen, onClose, onSuccess, start
                         <FileText className="h-3.5 w-3.5" />
                         <span>Sprint Records ({entries.length})</span>
                       </button>
+
+                      {storeAdjustments.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveRightTab("store_adjustments")}
+                          className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+                            activeRightTab === "store_adjustments"
+                              ? "bg-amber-600 text-white shadow-sm"
+                              : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
+                          }`}
+                        >
+                          <ShoppingBag className="h-3.5 w-3.5" />
+                          <span>Store Adjustments ({storeAdjustments.length})</span>
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => setActiveRightTab("history")}
@@ -356,7 +407,11 @@ export default function PaymentModal({ farmer, isOpen, onClose, onSuccess, start
                     </div>
 
                     <div className="text-[10px] text-slate-400 font-mono">
-                      {activeRightTab === "sprint_records" ? "Unsettled Sprint Shifts" : "Past Cleared Vouchers"}
+                      {activeRightTab === "sprint_records"
+                        ? "Unsettled Sprint Shifts"
+                        : activeRightTab === "store_adjustments"
+                        ? "POS Store Purchases"
+                        : "Past Cleared Vouchers"}
                     </div>
                   </div>
 
@@ -423,7 +478,52 @@ export default function PaymentModal({ farmer, isOpen, onClose, onSuccess, start
                     </div>
                   )}
 
-                  {/* Tab 2: Past Clearance History */}
+                  {/* Tab 2: Store Milk Adjustments (POS Counter Deductions) */}
+                  {activeRightTab === "store_adjustments" && (
+                    <div>
+                      {storeAdjustments.length === 0 ? (
+                        <div className="flex flex-col items-center justify-center py-14 text-slate-400 text-center space-y-1.5">
+                          <ShoppingBag className="h-8 w-8 opacity-25" />
+                          <p className="text-xs font-bold text-slate-500">No store adjustments found</p>
+                          <p className="text-[10px] text-slate-400">Farmer made no POS counter purchases on milk credit.</p>
+                        </div>
+                      ) : (
+                        <div className="max-h-[320px] overflow-y-auto space-y-2 pr-1 scrollbar-thin">
+                          {storeAdjustments.map((adj, idx) => (
+                            <div
+                              key={adj.orderNumber || idx}
+                              className="p-3 rounded-xl bg-white dark:bg-slate-850 border border-amber-200/70 dark:border-amber-900/40 shadow-sm text-xs flex items-center justify-between"
+                            >
+                              <div className="space-y-0.5">
+                                <div className="font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                                  <span className="font-mono text-purple-600 dark:text-purple-400">#{adj.orderNumber}</span>
+                                  <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 font-bold uppercase tracking-wider">
+                                    POS Purchase
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-slate-600 dark:text-slate-300 font-medium">
+                                  {adj.items || "Store products"}
+                                </p>
+                                <p className="text-[10px] text-slate-400 font-mono">
+                                  Date: {formatIndianDate(adj.billDate)}
+                                </p>
+                              </div>
+                              <div className="text-right">
+                                <span className="text-sm font-black text-rose-600 dark:text-rose-400 block">
+                                  -{formatRupees(adj.amount)}
+                                </span>
+                                <span className="text-[10px] text-slate-400 font-semibold">
+                                  Adjusted from Milk
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Tab 3: Past Clearance History */}
                   {activeRightTab === "history" && (
                     <div>
                       {historyLoading ? (

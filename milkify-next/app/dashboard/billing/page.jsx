@@ -1021,8 +1021,17 @@ export default function BillingPage() {
                               <p className="font-black text-slate-900 dark:text-white">₹{overallRate}</p>
                             </div>
                             <div className="p-2 rounded-xl bg-white/70 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800">
-                              <span className="text-[9px] uppercase font-bold text-slate-400">Amount Due</span>
-                              <p className="font-black text-emerald-600 dark:text-emerald-400">{formatRupees(f.totalAmount || 0)}</p>
+                              <span className="text-[9px] uppercase font-bold text-slate-400">
+                                {f.storeAdjustment > 0 ? "Net Disbursal" : "Amount Due"}
+                              </span>
+                              <p className="font-black text-emerald-600 dark:text-emerald-400">
+                                {formatRupees(f.netPayable !== undefined ? f.netPayable : (f.totalAmount || 0))}
+                              </p>
+                              {f.storeAdjustment > 0 && (
+                                <span className="text-[9px] text-rose-500 font-bold block">
+                                  Store: -₹{f.storeAdjustment}
+                                </span>
+                              )}
                             </div>
                           </div>
 
@@ -1301,11 +1310,21 @@ export default function BillingPage() {
 
                       <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800">
                         <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                          {cardDetailData.isSettled ? "Total Cleared" : "Total Due"}
+                          {cardDetailData.isSettled ? "Total Cleared" : cardDetailData.breakdown?.totalStoreAdjustments > 0 ? "Net Cash Disbursal" : "Total Due"}
                         </span>
                         <p className="text-lg font-black text-emerald-700 dark:text-emerald-400 mt-0.5">
-                          {formatRupees(cardDetailData.breakdown.summary.totalAmount || 0)}
+                          {formatRupees(
+                            cardDetailData.breakdown?.netPayable !== undefined
+                              ? cardDetailData.breakdown.netPayable
+                              : (cardDetailData.breakdown?.summary?.totalAmount || 0)
+                          )}
                         </p>
+                        {cardDetailData.breakdown?.totalStoreAdjustments > 0 && (
+                          <div className="text-[10px] text-slate-500 font-bold flex items-center gap-1.5 mt-0.5">
+                            <span>Milk: {formatRupees(cardDetailData.breakdown?.grossMilkAmount || cardDetailData.breakdown?.summary?.totalAmount || 0)}</span>
+                            <span className="text-rose-600">Store: -{formatRupees(cardDetailData.breakdown.totalStoreAdjustments)}</span>
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}
@@ -1437,6 +1456,45 @@ export default function BillingPage() {
                       </table>
                     </div>
                   </div>
+
+                  {/* Store Purchases Adjusted against Milk Bill */}
+                  {cardDetailData.breakdown?.storeAdjustments?.orders?.length > 0 && (
+                    <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                      <h4 className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400 flex items-center gap-2">
+                        <span>🛒</span> Store POS Purchases Adjusted against Milk Bill ({cardDetailData.breakdown.storeAdjustments.orders.length})
+                      </h4>
+                      <div className="border border-amber-200/60 dark:border-amber-900/40 rounded-xl overflow-hidden overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-amber-50/70 dark:bg-amber-950/30 border-b border-amber-200/60 dark:border-amber-900/40 text-[10px] font-black uppercase text-amber-800 dark:text-amber-300">
+                            <tr>
+                              <th className="py-2 px-3">Bill Number</th>
+                              <th className="py-2 px-3">Date</th>
+                              <th className="py-2 px-3">Items Purchased</th>
+                              <th className="py-2 px-3 text-right">Adjusted Amount</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-amber-100 dark:divide-amber-950/40">
+                            {cardDetailData.breakdown.storeAdjustments.orders.map((adj, i) => (
+                              <tr key={adj.orderNumber || i} className="hover:bg-amber-50/40 dark:hover:bg-amber-950/20">
+                                <td className="py-2 px-3 font-mono font-bold text-purple-600 dark:text-purple-400">
+                                  #{adj.orderNumber}
+                                </td>
+                                <td className="py-2 px-3 text-slate-600 dark:text-slate-300 font-mono">
+                                  {formatIndianDate(adj.billDate)}
+                                </td>
+                                <td className="py-2 px-3 text-slate-700 dark:text-slate-200">
+                                  {adj.items || "Store products"}
+                                </td>
+                                <td className="py-2 px-3 text-right font-black text-rose-600 dark:text-rose-400">
+                                  -{formatRupees(adj.amount)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
                 </>
               )}
             </div>

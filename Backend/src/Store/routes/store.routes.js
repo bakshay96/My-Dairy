@@ -7,6 +7,7 @@ const {
   updateMyStoreProfile,
   getPublicStoreBySlug,
   validateDeliveryEligibility,
+  getStoreQrCode,
 
   // Products
   getAdminProducts,
@@ -19,6 +20,7 @@ const {
   placeCustomerOnlineOrder,
   verifyOnlineOrderPayment,
   createPosCounterSale,
+  getFarmerMilkBalance,
   getAdminOrders,
   updateOrderStatus,
   trackPublicOrder,
@@ -60,6 +62,7 @@ const { upload } = require("../../middleware/upload.middleware.js");
 
 // ─── PUBLIC STOREFRONT ENDPOINTS (For End Customers) ─────────────────────────
 storeRouter.get("/public/outlet/:slug", getPublicStoreBySlug);
+storeRouter.get("/public/outlet/:slug/qrcode", getStoreQrCode);
 storeRouter.get("/public/outlet/:slug/products", getPublicProducts);
 storeRouter.get("/public/outlet/:slug/coupons", getPublicCoupons);
 storeRouter.post("/public/outlet/:slug/validate-delivery", validateDeliveryEligibility);
@@ -86,6 +89,7 @@ storeRouter.get("/public/customer/orders", getCustomerOrders);
 
 // ─── PROTECTED DAIRY ADMIN STORE ENDPOINTS (Requires Active SaaS Plan) ────────
 storeRouter.get("/admin/profile", authMiddleware, subscriptionGuard, getMyStoreProfile);
+storeRouter.get("/admin/qrcode", authMiddleware, subscriptionGuard, getStoreQrCode);
 storeRouter.put("/admin/profile", authMiddleware, subscriptionGuard, updateMyStoreProfile);
 
 storeRouter.get("/admin/products", authMiddleware, subscriptionGuard, getAdminProducts);
@@ -94,6 +98,7 @@ storeRouter.put("/admin/products/:id", authMiddleware, subscriptionGuard, update
 storeRouter.delete("/admin/products/:id", authMiddleware, subscriptionGuard, deleteAdminProduct);
 
 storeRouter.post("/admin/pos-sale", authMiddleware, subscriptionGuard, createPosCounterSale);
+storeRouter.get("/admin/farmer-milk-balance", authMiddleware, subscriptionGuard, getFarmerMilkBalance);
 storeRouter.get("/admin/orders", authMiddleware, subscriptionGuard, getAdminOrders);
 storeRouter.patch("/admin/orders/:id/status", authMiddleware, subscriptionGuard, updateOrderStatus);
 storeRouter.get("/admin/analytics", authMiddleware, subscriptionGuard, getStoreAnalytics);

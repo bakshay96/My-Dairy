@@ -30,6 +30,38 @@ const storeOrderSchema = new mongoose.Schema(
       ref: "StoreCustomer",
       default: null,
     },
+    farmerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Farmer",
+      default: null,
+      index: true,
+    },
+    farmerMemberId: {
+      type: String,
+      default: "",
+    },
+    farmerName: {
+      type: String,
+      default: "",
+    },
+    farmerMobile: {
+      type: String,
+      default: "",
+    },
+    adjustmentSettled: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    adjustmentSettledAt: {
+      type: Date,
+      default: null,
+    },
+    adjustmentPaymentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Payment",
+      default: null,
+    },
     orderNumber: {
       type: String,
       required: true,

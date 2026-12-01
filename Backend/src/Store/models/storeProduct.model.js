@@ -73,6 +73,12 @@ const storeProductSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    // Minimum Selling Price (Floor Price): Discounts and promo offers cannot drop price below this value
+    minSellingPrice: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     stockQuantity: {
       type: Number,
       required: true,

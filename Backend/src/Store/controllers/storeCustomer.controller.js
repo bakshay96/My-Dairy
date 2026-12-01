@@ -78,7 +78,10 @@ exports.registerCustomer = async (req, res) => {
     let adminId = null;
     let storeVillage = village || "Main Village";
     if (slug) {
-      const profile = await StoreProfileModel.findOne({ slug: slug.toLowerCase() });
+      const cleanSlug = slug.trim();
+      const profile = await StoreProfileModel.findOne({
+        $or: [{ slug: cleanSlug.toLowerCase() }, { publicStoreId: cleanSlug.toUpperCase() }],
+      });
       if (profile) {
         adminId = profile.adminId;
         if (!village) storeVillage = profile.village;
@@ -209,7 +212,10 @@ exports.loginCustomer = async (req, res) => {
     let storeAdminId = null;
     let storeProfile = null;
     if (slug) {
-      storeProfile = await StoreProfileModel.findOne({ slug: slug.toLowerCase() });
+      const cleanSlug = slug.trim();
+      storeProfile = await StoreProfileModel.findOne({
+        $or: [{ slug: cleanSlug.toLowerCase() }, { publicStoreId: cleanSlug.toUpperCase() }],
+      });
       if (storeProfile) storeAdminId = storeProfile.adminId;
     }
     if (!storeAdminId) {
@@ -771,7 +777,10 @@ exports.resetCustomerPassword = async (req, res) => {
     let storeAdminId = null;
     let storeProfile = null;
     if (slug) {
-      storeProfile = await StoreProfileModel.findOne({ slug: slug.toLowerCase() });
+      const cleanSlug = slug.trim();
+      storeProfile = await StoreProfileModel.findOne({
+        $or: [{ slug: cleanSlug.toLowerCase() }, { publicStoreId: cleanSlug.toUpperCase() }],
+      });
       if (storeProfile) storeAdminId = storeProfile.adminId;
     }
 

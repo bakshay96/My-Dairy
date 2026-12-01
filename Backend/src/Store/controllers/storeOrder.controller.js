@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const crypto = require("crypto");
 const PDFDocument = require("pdfkit");
 const {
@@ -7,8 +8,10 @@ const {
   StoreOrderModel,
   StoreCouponModel,
 } = require("../models");
-const { farmerModel } = require("../../Farmer/farmer.model");
-const { MilkModel } = require("../../Milk/milk.model");
+const rawFarmerModel = require("../../Farmer/farmer.model");
+const FarmerModel = rawFarmerModel.farmerModel || rawFarmerModel;
+const rawMilkModel = require("../../Milk/milk.model");
+const MilkModel = rawMilkModel.MilkModel || rawMilkModel;
 const { PaymentModel } = require("../../Payment/payment.model");
 const { getRazorpay } = require("../../services/razorpay.service");
 const { calculateHaversineDistanceKm, generateOrderNumber } = require("../services/geofence.service");
@@ -34,7 +37,10 @@ exports.placeCustomerOnlineOrder = async (req, res) => {
       return res.status(400).json({ success: false, message: "Cart is empty." });
     }
 
-    const profile = await StoreProfileModel.findOne({ slug: slug.toLowerCase() });
+    const cleanSlug = (slug || "").trim();
+    const profile = await StoreProfileModel.findOne({
+      $or: [{ slug: cleanSlug.toLowerCase() }, { publicStoreId: cleanSlug.toUpperCase() }],
+    });
     if (!profile) {
       return res.status(404).json({ success: false, message: "Store outlet not found" });
     }
@@ -131,7 +137,19 @@ exports.placeCustomerOnlineOrder = async (req, res) => {
           } else {
             discountAmount = Math.min(foundCoupon.discountValue, subtotal);
           }
-          await StoreCouponModel.findByIdAndUpdate(foundCoupon._id, { $inc: { timesUsed: 1 } });
+          await StoreCouponModel.findByIdAndUpdate(foundCoupon._id, {
+            $inc: { timesUsed: 1 },
+            $push: {
+              usedByUsers: {
+                customerId: customer?._id || null,
+                mobile: (deliveryAddress?.recipientPhone || customerDetails?.mobile || "").trim(),
+                orderNumber,
+                discountGiven: discountAmount,
+                channel: "public_outlet",
+                usedAt: new Date(),
+              },
+            },
+          });
         }
       }
     }
@@ -570,6 +588,178 @@ exports.verifyOnlineOrderPayment = async (req, res) => {
   }
 };
 
+// ── Helper: Escape regex string ──────────────────────────────────────────────
+function escapeRegex(text) {
+  return String(text || "").replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
+}
+
+// ── Helper: Build robust multi-pattern farmer search conditions ───────────────
+function buildFarmerSearchConditions(searchQuery) {
+  const cleanQuery = String(searchQuery || "").trim();
+  const digitsOnly = cleanQuery.replace(/\D/g, "");
+  const cleanMobile = digitsOnly.slice(-10);
+
+  const orConds = [];
+
+  // 1. Exact or case-insensitive Member ID / Farmer Member ID
+  orConds.push({ memberId: { $regex: new RegExp("^" + escapeRegex(cleanQuery) + "$", "i") } });
+  orConds.push({ farmerMemberId: { $regex: new RegExp("^" + escapeRegex(cleanQuery) + "$", "i") } });
+
+  // 2. Partial/Contains Member ID
+  if (cleanQuery.length >= 2) {
+    orConds.push({ memberId: { $regex: new RegExp(escapeRegex(cleanQuery), "i") } });
+  }
+
+  // 3. Numeric ID matching (e.g. '1' -> MI-FAR-0001, '4' -> MI-FAR-0004)
+  if (digitsOnly.length >= 1 && digitsOnly.length <= 6) {
+    const num = parseInt(digitsOnly, 10);
+    orConds.push({ memberId: { $regex: new RegExp("[-_]0*" + num + "$", "i") } });
+    orConds.push({ memberId: { $regex: new RegExp("0*" + num + "$", "i") } });
+  }
+
+  // 4. Mobile number match (exact 10 digits or suffix match)
+  if (cleanMobile.length >= 7) {
+    orConds.push({ mobile: cleanMobile });
+    orConds.push({ mobile: { $regex: cleanMobile + "$" } });
+  }
+
+  // 5. Name search (case-insensitive substring)
+  if (cleanQuery.length >= 2) {
+    orConds.push({ name: { $regex: new RegExp(escapeRegex(cleanQuery), "i") } });
+  }
+
+  // 6. ObjectId
+  if (mongoose.Types.ObjectId.isValid(cleanQuery)) {
+    orConds.push({ _id: new mongoose.Types.ObjectId(cleanQuery) });
+  }
+
+  return orConds;
+}
+
+/**
+ * GET /api/store/admin/farmer-milk-balance?query=...
+ * Look up farmer by memberId, mobile, or _id under this admin
+ * Returns live unpaid milk earnings, previous unsettled store adjustments, and available dairy cash.
+ */
+exports.getFarmerMilkBalance = async (req, res) => {
+  try {
+    const rawAdminId = req.admin._id || req.admin.id;
+    const adminIdObj = mongoose.Types.ObjectId.isValid(rawAdminId) ? new mongoose.Types.ObjectId(rawAdminId) : null;
+    const adminMatch = adminIdObj ? { $in: [rawAdminId, String(rawAdminId), adminIdObj] } : rawAdminId;
+    const { query: searchQuery } = req.query;
+
+    if (!searchQuery || !searchQuery.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Please enter a Farmer Member ID or 10-digit Mobile Number.",
+      });
+    }
+
+    const cleanQuery = searchQuery.trim();
+    const conditions = buildFarmerSearchConditions(cleanQuery);
+
+    const farmer = await FarmerModel.findOne({
+      adminId: adminMatch,
+      status: { $ne: "deleted" },
+      $or: conditions,
+    }).lean();
+
+    if (!farmer) {
+      return res.status(404).json({
+        success: false,
+        message: `Farmer not found matching "${cleanQuery}". Please verify Member ID, Name, or Mobile Number.`,
+      });
+    }
+
+    // 1. Calculate unpaid milk entries for this farmer
+    const unpaidAgg = await MilkModel.aggregate([
+      {
+        $match: {
+          adminId: adminIdObj || rawAdminId,
+          farmerId: farmer._id,
+          paymentStatus: { $ne: "paid" },
+          isActive: { $ne: false },
+        },
+      },
+      {
+        $group: {
+          _id: "$farmerId",
+          totalAmount: { $sum: "$calculatedAmount" },
+          totalLiters: { $sum: "$litter" },
+          totalEntries: { $sum: 1 },
+          cowLiters: { $sum: { $cond: [{ $eq: ["$category", "cow"] }, "$litter", 0] } },
+          cowAmount: { $sum: { $cond: [{ $eq: ["$category", "cow"] }, "$calculatedAmount", 0] } },
+          buffaloLiters: { $sum: { $cond: [{ $eq: ["$category", "buffalo"] }, "$litter", 0] } },
+          buffaloAmount: { $sum: { $cond: [{ $eq: ["$category", "buffalo"] }, "$calculatedAmount", 0] } },
+        },
+      },
+    ]);
+
+    const unpaidMilkAmount = unpaidAgg.length > 0 ? Number(unpaidAgg[0].totalAmount.toFixed(2)) : 0;
+    const unpaidLiters = unpaidAgg.length > 0 ? Number(unpaidAgg[0].totalLiters.toFixed(2)) : 0;
+    const totalEntries = unpaidAgg.length > 0 ? unpaidAgg[0].totalEntries : 0;
+
+    // 2. Query unsettled store adjustments for this farmer
+    const unsettledAdjustments = await StoreOrderModel.find({
+      adminId: adminMatch,
+      farmerId: farmer._id,
+      paymentMethod: "farmer_milk_bill",
+      orderStatus: { $ne: "cancelled" },
+      adjustmentSettled: { $ne: true },
+    })
+      .select("orderNumber grandTotal items billDateStr createdAt")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const totalAdjustedStoreAmount = unsettledAdjustments.reduce(
+      (sum, ord) => sum + (Number(ord.grandTotal) || 0),
+      0
+    );
+
+    const availableDairyCash = Math.max(
+      0,
+      parseFloat((unpaidMilkAmount - totalAdjustedStoreAmount).toFixed(2))
+    );
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        farmer: {
+          id: farmer._id,
+          farmerId: farmer._id,
+          name: farmer.name,
+          memberId: farmer.farmerMemberId || farmer.memberId || "",
+          mobile: farmer.mobile,
+          village: farmer.village || "",
+        },
+        unpaidMilkAmount,
+        unpaidLiters,
+        totalEntries,
+        cowLiters: unpaidAgg[0]?.cowLiters ? Number(unpaidAgg[0].cowLiters.toFixed(2)) : 0,
+        cowAmount: unpaidAgg[0]?.cowAmount ? Number(unpaidAgg[0].cowAmount.toFixed(2)) : 0,
+        buffaloLiters: unpaidAgg[0]?.buffaloLiters ? Number(unpaidAgg[0].buffaloLiters.toFixed(2)) : 0,
+        buffaloAmount: unpaidAgg[0]?.buffaloAmount ? Number(unpaidAgg[0].buffaloAmount.toFixed(2)) : 0,
+        totalAdjustedStoreAmount: Number(totalAdjustedStoreAmount.toFixed(2)),
+        unsettledOrdersCount: unsettledAdjustments.length,
+        unsettledOrders: unsettledAdjustments.map((o) => ({
+          orderNumber: o.orderNumber,
+          billDate: o.billDateStr || (o.createdAt ? new Date(o.createdAt).toISOString().slice(0, 10) : ""),
+          amount: o.grandTotal,
+          items: (o.items || []).map((i) => `${i.name} (x${i.quantity})`).join(", "),
+        })),
+        availableDairyCash,
+      },
+    });
+  } catch (error) {
+    console.error("getFarmerMilkBalance error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error fetching farmer milk cash balance",
+      error: error.message,
+    });
+  }
+};
+
 /**
  * Admin: Create POS Counter Walk-in Sale with Instant Thermal Receipt
  */
@@ -594,7 +784,93 @@ exports.createPosCounterSale = async (req, res) => {
       return res.status(400).json({ success: false, message: "No items in counter sale cart." });
     }
 
+    let targetFarmer = null;
+    let targetFarmerAvailableCash = 0;
+    let farmerIdToSave = null;
+    let farmerMemberIdToSave = "";
+    let farmerNameToSave = "";
+    let farmerMobileToSave = "";
+    let effectiveCustomerName = customerName.trim();
+    let effectiveCustomerPhone = customerPhone.trim();
+
+    const rawAdminId = req.admin._id || req.admin.id;
+    const adminIdObj = mongoose.Types.ObjectId.isValid(rawAdminId) ? new mongoose.Types.ObjectId(rawAdminId) : null;
+    const adminMatch = adminIdObj ? { $in: [rawAdminId, String(rawAdminId), adminIdObj] } : rawAdminId;
+
+    // ── Farmer Milk Adjustment Validation ──────────────────────────────────
+    if (paymentMethod === "farmer_milk_bill") {
+      const fQuery = req.body.farmerQuery || req.body.farmerIdentifier || customerPhone || "";
+      let foundFarmer = null;
+
+      if (farmerId && mongoose.Types.ObjectId.isValid(farmerId)) {
+        foundFarmer = await FarmerModel.findOne({ _id: farmerId, adminId: adminMatch }).lean();
+      }
+      if (!foundFarmer && fQuery) {
+        const conds = buildFarmerSearchConditions(fQuery);
+        foundFarmer = await FarmerModel.findOne({ adminId: adminMatch, status: { $ne: "deleted" }, $or: conds }).lean();
+      }
+
+      if (!foundFarmer) {
+        return res.status(404).json({
+          success: false,
+          message: "Farmer identification is required for Milk Adjustment. Please enter a valid Farmer ID or Mobile.",
+        });
+      }
+
+      // Check current unpaid milk earnings
+      const [unpaidMilk] = await MilkModel.aggregate([
+        {
+          $match: {
+            adminId: adminIdObj || rawAdminId,
+            farmerId: foundFarmer._id,
+            paymentStatus: { $ne: "paid" },
+            isActive: { $ne: false },
+          },
+        },
+        {
+          $group: {
+            _id: "$farmerId",
+            totalAmount: { $sum: "$calculatedAmount" },
+          },
+        },
+      ]);
+      const unpaidMilkAmount = unpaidMilk ? Number(unpaidMilk.totalAmount.toFixed(2)) : 0;
+
+      // Check previously unsettled store adjustments
+      const previousAdjustmentsAgg = await StoreOrderModel.aggregate([
+        {
+          $match: {
+            adminId: adminIdObj || rawAdminId,
+            farmerId: foundFarmer._id,
+            paymentMethod: "farmer_milk_bill",
+            orderStatus: { $ne: "cancelled" },
+            adjustmentSettled: { $ne: true },
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            totalAdjusted: { $sum: "$grandTotal" },
+          },
+        },
+      ]);
+      const previousAdjustedAmount = previousAdjustmentsAgg[0]?.totalAdjusted
+        ? Number(previousAdjustmentsAgg[0].totalAdjusted.toFixed(2))
+        : 0;
+
+      targetFarmerAvailableCash = Math.max(0, parseFloat((unpaidMilkAmount - previousAdjustedAmount).toFixed(2)));
+      targetFarmer = foundFarmer;
+      farmerIdToSave = foundFarmer._id;
+      farmerMemberIdToSave = foundFarmer.farmerMemberId || foundFarmer.memberId || "";
+      farmerNameToSave = foundFarmer.name;
+      farmerMobileToSave = foundFarmer.mobile;
+      effectiveCustomerName = foundFarmer.name;
+      effectiveCustomerPhone = foundFarmer.mobile;
+    }
+
+    // ── Validate Products & Check Stock Availability (Atomic Pre-Check) ────
     let subtotal = 0;
+    const validatedProducts = [];
     const orderItems = [];
 
     for (const item of items) {
@@ -626,8 +902,7 @@ exports.createPosCounterSale = async (req, res) => {
         totalItemAmount,
       });
 
-      product.stockQuantity -= item.quantity;
-      await product.save();
+      validatedProducts.push({ product, quantity: item.quantity });
     }
 
     const discountVal = Number(discountAmount) || 0;
@@ -644,16 +919,41 @@ exports.createPosCounterSale = async (req, res) => {
     }
 
     const grandTotal = Math.round(taxableSubtotal + taxAmount);
+
+    // ── Business Rule: Strict Farmer Milk Cash Feasibility Guard ──────────
+    if (paymentMethod === "farmer_milk_bill") {
+      if (grandTotal > targetFarmerAvailableCash) {
+        return res.status(400).json({
+          success: false,
+          message: `Insufficient farmer milk cash! Farmer available balance is ₹${targetFarmerAvailableCash.toFixed(2)}, but cart total is ₹${grandTotal.toFixed(2)}. Adjustment settlement not possible.`,
+          availableDairyCash: targetFarmerAvailableCash,
+          grandTotal,
+        });
+      }
+    }
+
+    // ── Decrement Stock only after all validation & balance checks pass ───
+    for (const vp of validatedProducts) {
+      vp.product.stockQuantity -= vp.quantity;
+      await vp.product.save();
+    }
+
     const dateStr = new Date().toISOString().slice(0, 10);
     const orderNumber = generateOrderNumber("BILL");
 
     // Settle payment status based on mode
-    const isCredit = paymentMethod === "credit" || paymentMethod === "farmer_milk_bill";
+    const isCredit = paymentMethod === "credit";
+    const isMilkAdjustment = paymentMethod === "farmer_milk_bill";
     const paymentStatus = isCredit ? "pending" : "paid";
 
     const posOrder = await StoreOrderModel.create({
       adminId,
       customerId: null,
+      farmerId: farmerIdToSave || null,
+      farmerMemberId: farmerMemberIdToSave || "",
+      farmerName: farmerNameToSave || "",
+      farmerMobile: farmerMobileToSave || "",
+      adjustmentSettled: false,
       orderNumber,
       orderChannel: "pos_counter",
       items: orderItems,
@@ -674,31 +974,76 @@ exports.createPosCounterSale = async (req, res) => {
       billDateStr: dateStr,
       fulfillmentType: "counter_pickup",
       deliveryAddress: {
-        recipientName: customerName.trim(),
-        recipientPhone: customerPhone ? customerPhone.trim() : "",
-        village: req.admin.village || "Dairy Counter",
+        recipientName: effectiveCustomerName,
+        recipientPhone: effectiveCustomerPhone,
+        village: targetFarmer?.village || req.admin.village || "Dairy Counter",
       },
       paymentMethod,
       paymentStatus,
       orderStatus: "delivered",
       deliveredAt: new Date(),
-      statusHistory: [{ status: "delivered", note: "Walk-in counter POS bill generated and settled." }],
-      adminNotes: notes || "",
+      statusHistory: [
+        {
+          status: "delivered",
+          note: isMilkAdjustment
+            ? `Walk-in POS bill settled via Farmer Milk Adjustment against member #${farmerMemberIdToSave} (${farmerNameToSave}).`
+            : "Walk-in counter POS bill generated and settled.",
+        },
+      ],
+      adminNotes: isMilkAdjustment
+        ? `Farmer Milk Adjustment: ₹${grandTotal} adjusted against ${farmerNameToSave} (${farmerMemberIdToSave}). ${notes || ""}`.trim()
+        : (notes || ""),
     });
 
+    // Record coupon usage if voucher applied in POS
+    if (voucherCode && discountVal > 0) {
+      try {
+        await StoreCouponModel.findOneAndUpdate(
+          { adminId, code: voucherCode.trim().toUpperCase() },
+          {
+            $inc: { timesUsed: 1 },
+            $push: {
+              usedByUsers: {
+                customerId: null,
+                mobile: customerPhone ? customerPhone.trim().replace(/\D/g, "").slice(-10) : "",
+                orderNumber,
+                discountGiven: discountVal,
+                channel: "pos",
+                usedAt: new Date(),
+              },
+            },
+          }
+        );
+      } catch (_) {}
+    }
+
     // Formatted WhatsApp Receipt message
+    const payMethodDisplay = isMilkAdjustment
+      ? "MILK ADJUSTMENT (SETTLED)"
+      : `${paymentMethod.toUpperCase()} (${paymentStatus.toUpperCase()})`;
     const storeName = req.admin.shopName || "Milkify Dairy Store";
     const itemsText = orderItems.map((i) => `• ${i.name} (${i.packageSize || i.unit}) x${i.quantity}: ₹${i.totalItemAmount}`).join("%0A");
-    const waText = `*TAX INVOICE - ${encodeURIComponent(storeName)}*%0A*Bill No:* ${orderNumber}%0A*Date:* ${new Date().toLocaleDateString()}%0A*Customer:* ${encodeURIComponent(customerName)}%0A------------------------%0A${itemsText}%0A------------------------%0A*Subtotal:* ₹${subtotal}%0A*Discount:* -₹${discountVal}%0A${isTaxApplied ? `*GST (${taxRate}%):* ₹${taxAmount}%0A` : ""}*Total Amount:* ₹${grandTotal}%0A*Payment:* ${paymentMethod.toUpperCase()} (${paymentStatus.toUpperCase()})%0A%0A_Thank you for visiting ${encodeURIComponent(storeName)}!_`;
-    const cleanPhone = customerPhone.replace(/\D/g, "").slice(-10);
+    const waText = `*TAX INVOICE - ${encodeURIComponent(storeName)}*%0A*Bill No:* ${orderNumber}%0A*Date:* ${new Date().toLocaleDateString()}%0A*Customer:* ${encodeURIComponent(effectiveCustomerName)}%0A------------------------%0A${itemsText}%0A------------------------%0A*Subtotal:* ₹${subtotal}%0A*Discount:* -₹${discountVal}%0A${isTaxApplied ? `*GST (${taxRate}%):* ₹${taxAmount}%0A` : ""}*Total Amount:* ₹${grandTotal}%0A*Payment:* ${payMethodDisplay}%0A%0A_Thank you for visiting ${encodeURIComponent(storeName)}!_`;
+    const cleanPhone = effectiveCustomerPhone.replace(/\D/g, "").slice(-10);
     const whatsappUrl = cleanPhone ? `https://wa.me/91${cleanPhone}?text=${waText}` : `https://wa.me/?text=${waText}`;
 
     res.status(201).json({
       success: true,
-      message: "POS Bill generated successfully!",
+      message: isMilkAdjustment
+        ? `POS Bill #${orderNumber} settled successfully via Farmer Milk Adjustment!`
+        : "POS Bill generated successfully!",
       bill: posOrder,
       order: posOrder,
       whatsappUrl,
+      farmerAdjustment: isMilkAdjustment
+        ? {
+            farmerId: farmerIdToSave,
+            farmerName: farmerNameToSave,
+            farmerMemberId: farmerMemberIdToSave,
+            adjustedAmount: grandTotal,
+            remainingMilkCash: Math.max(0, targetFarmerAvailableCash - grandTotal),
+          }
+        : null,
     });
   } catch (error) {
     console.error("createPosCounterSale error:", error);
