@@ -1,6 +1,17 @@
 const { StoreProfileModel, StoreProductModel } = require("../models");
 const { AdminModel } = require("../../Admin/admin.model");
 const { calculateHaversineDistanceKm } = require("../services/geofence.service");
+const QRCode = require("qrcode");
+
+const generateUniquePublicStoreId = async (adminId) => {
+  const baseCode = "STORE-" + adminId.toString().slice(-6).toUpperCase();
+  const existing = await StoreProfileModel.findOne({ publicStoreId: baseCode });
+  if (!existing || existing.adminId?.toString() === adminId.toString()) {
+    return baseCode;
+  }
+  const crypto = require("crypto");
+  return `STORE-${adminId.toString().slice(-4).toUpperCase()}${crypto.randomBytes(1).toString("hex").toUpperCase()}`;
+};
 
 /**
  * Get or create the Store Profile for the logged-in Dairy Admin
@@ -48,20 +59,60 @@ exports.getMyStoreProfile = async (req, res) => {
         .replace(/[^a-z0-9]/g, "-")
         .replace(/-+/g, "-");
       const uniqueSlug = `${baseSlug}-${adminId.toString().slice(-4)}`;
+      const publicStoreId = await generateUniquePublicStoreId(adminId);
 
       profile = await StoreProfileModel.create({
         adminId,
         storeName: admin?.shopName || "Farm Fresh Dairy & Feed Store",
         slug: uniqueSlug,
+        publicStoreId,
         village: admin?.village || "Main Village",
         serviceVillages: [admin?.village || "Main Village"],
         phone: admin?.mobile || "",
         email: admin?.email || "",
         ownerPhoto: admin?.profilePhoto || "",
       });
+    } else if (!profile.publicStoreId) {
+      profile.publicStoreId = await generateUniquePublicStoreId(adminId);
+      await profile.save();
     }
 
-    res.status(200).json({ success: true, profile, admin });
+    // Resolve public store front URL & Scannable QR Code
+    let clientOrigin = null;
+    try {
+      if (req.get("origin")) {
+        clientOrigin = req.get("origin");
+      } else if (req.get("referer")) {
+        clientOrigin = new URL(req.get("referer")).origin;
+      }
+    } catch (_) {}
+
+    const frontendBase = process.env.FRONTEND_URL || clientOrigin || "http://localhost:3000";
+    const publicStoreUrl = `${frontendBase}/store/${profile.slug}`;
+
+    let qrCodeDataUrl = "";
+    try {
+      qrCodeDataUrl = await QRCode.toDataURL(publicStoreUrl, {
+        errorCorrectionLevel: "H",
+        margin: 2,
+        width: 480,
+        color: {
+          dark: "#0f172a",
+          light: "#ffffff",
+        },
+      });
+    } catch (qrErr) {
+      console.error("[QRCode] generation error:", qrErr.message);
+    }
+
+    res.status(200).json({
+      success: true,
+      profile,
+      admin,
+      publicStoreId: profile.publicStoreId,
+      publicStoreUrl,
+      qrCodeDataUrl,
+    });
   } catch (error) {
     console.error("getMyStoreProfile error:", error);
     res.status(500).json({ success: false, message: error.message });
@@ -182,12 +233,15 @@ exports.updateMyStoreProfile = async (req, res) => {
 };
 
 /**
- * Public: Get Store Profile by Outlet Slug
+ * Public: Get Store Profile by Outlet Slug or Unique Public Store ID
  */
 exports.getPublicStoreBySlug = async (req, res) => {
   try {
     const { slug } = req.params;
-    const profile = await StoreProfileModel.findOne({ slug: slug.toLowerCase() }).populate("adminId", "shopName name mobile village email Status");
+    const clean = (slug || "").trim();
+    const profile = await StoreProfileModel.findOne({
+      $or: [{ slug: clean.toLowerCase() }, { publicStoreId: clean.toUpperCase() }],
+    }).populate("adminId", "shopName name mobile village email Status");
 
     if (!profile) {
       return res.status(404).json({ success: false, message: "Dairy outlet not found" });
@@ -195,6 +249,12 @@ exports.getPublicStoreBySlug = async (req, res) => {
 
     if (!profile.isStoreEnabled) {
       return res.status(403).json({ success: false, message: "This online store is currently disabled by administrator." });
+    }
+
+    // Auto-backfill publicStoreId if missing
+    if (!profile.publicStoreId && profile.adminId?._id) {
+      profile.publicStoreId = await generateUniquePublicStoreId(profile.adminId._id);
+      await profile.save();
     }
 
     const [dairyCount, farmingCount, kiranaCount] = await Promise.all([
@@ -224,9 +284,12 @@ exports.getPublicStoreBySlug = async (req, res) => {
 exports.validateDeliveryEligibility = async (req, res) => {
   try {
     const { slug } = req.params;
+    const clean = (slug || "").trim();
     const { village, latitude, longitude } = req.body;
 
-    const profile = await StoreProfileModel.findOne({ slug: slug.toLowerCase() });
+    const profile = await StoreProfileModel.findOne({
+      $or: [{ slug: clean.toLowerCase() }, { publicStoreId: clean.toUpperCase() }],
+    });
     if (!profile) {
       return res.status(404).json({ success: false, message: "Store outlet not found" });
     }
@@ -266,6 +329,114 @@ exports.validateDeliveryEligibility = async (req, res) => {
     });
   } catch (error) {
     console.error("validateDeliveryEligibility error:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * Admin & Public: Generate or Download Scannable Store QR Code
+ * Formats: dataurl (default JSON), png (binary stream/download), svg (vector)
+ */
+exports.getStoreQrCode = async (req, res) => {
+  try {
+    const adminId = req.admin?._id || req.admin?.id;
+    const { slug } = req.params;
+    let profile = null;
+
+    if (adminId) {
+      profile = await StoreProfileModel.findOne({ adminId });
+    } else if (slug) {
+      const clean = (slug || "").trim();
+      profile = await StoreProfileModel.findOne({
+        $or: [{ slug: clean.toLowerCase() }, { publicStoreId: clean.toUpperCase() }],
+      });
+    }
+
+    if (!profile) {
+      return res.status(404).json({ success: false, message: "Dairy outlet not found" });
+    }
+
+    if (!profile.publicStoreId && profile.adminId) {
+      profile.publicStoreId = await generateUniquePublicStoreId(profile.adminId);
+      await profile.save();
+    }
+
+    const { format = "dataurl", download = "false", origin } = req.query;
+    let clientOrigin = origin;
+    try {
+      if (!clientOrigin) {
+        if (req.get("origin")) {
+          clientOrigin = req.get("origin");
+        } else if (req.get("referer")) {
+          clientOrigin = new URL(req.get("referer")).origin;
+        }
+      }
+    } catch (_) {}
+
+    const frontendBase = clientOrigin || process.env.FRONTEND_URL || "http://localhost:3000";
+    const storeUrl = `${frontendBase}/store/${profile.slug}`;
+
+    if (format === "png" || download === "true") {
+      const buffer = await QRCode.toBuffer(storeUrl, {
+        errorCorrectionLevel: "H",
+        margin: 2,
+        width: 600,
+        color: {
+          dark: "#0f172a",
+          light: "#ffffff",
+        },
+      });
+
+      res.setHeader("Content-Type", "image/png");
+      if (download === "true") {
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="store-qr-${profile.publicStoreId || profile.slug}.png"`
+        );
+      }
+      return res.send(buffer);
+    }
+
+    if (format === "svg") {
+      const svgString = await QRCode.toString(storeUrl, {
+        type: "svg",
+        errorCorrectionLevel: "H",
+        margin: 2,
+        color: {
+          dark: "#0f172a",
+          light: "#ffffff",
+        },
+      });
+      res.setHeader("Content-Type", "image/svg+xml");
+      if (download === "true") {
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="store-qr-${profile.publicStoreId || profile.slug}.svg"`
+        );
+      }
+      return res.send(svgString);
+    }
+
+    const qrCodeDataUrl = await QRCode.toDataURL(storeUrl, {
+      errorCorrectionLevel: "H",
+      margin: 2,
+      width: 500,
+      color: {
+        dark: "#0f172a",
+        light: "#ffffff",
+      },
+    });
+
+    res.status(200).json({
+      success: true,
+      publicStoreId: profile.publicStoreId,
+      slug: profile.slug,
+      storeName: profile.storeName,
+      storeUrl,
+      qrCodeDataUrl,
+    });
+  } catch (error) {
+    console.error("getStoreQrCode error:", error);
     res.status(500).json({ success: false, message: error.message });
   }
 };

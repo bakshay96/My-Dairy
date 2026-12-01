@@ -9,7 +9,7 @@ import { formatRupees, formatIndianDate } from "@/lib/utils";
 import MilkifyLoader from "@/components/ui/Loader";
 import { 
   Search, Eye, Pencil, X, Loader2, CheckCircle2, 
-  AlertCircle, Users, Phone, Calendar, MessageCircle, Camera, Trash2
+  AlertCircle, Users, Phone, Calendar, MessageCircle, Camera, Trash2, Copy
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 
@@ -243,6 +243,28 @@ function FarmerDrawer({ farmer, mode, onClose, onSaved }) {
                       <Trash2 className="w-3.5 h-3.5" /> Remove Photo
                     </button>
                   )}
+                </div>
+
+                {/* Farmer ID Badge */}
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 shadow-xs">
+                    <span className="text-[10px] text-indigo-500 uppercase font-sans font-semibold">Farmer ID:</span>
+                    {farmer?.farmerMemberId || farmer?.memberId || farmer?._id?.slice(-6)?.toUpperCase()}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const idText = farmer?.farmerMemberId || farmer?.memberId || farmer?._id;
+                      if (idText) {
+                        navigator.clipboard.writeText(idText);
+                        toast.success(`Copied Farmer ID: ${idText}`);
+                      }
+                    }}
+                    className="p-1 rounded-md text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-slate-800 transition-colors"
+                    title="Copy Farmer ID"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                  </button>
                 </div>
 
                 <h3 className="font-bold text-gray-900 dark:text-gray-100">{farmer?.name}</h3>
@@ -487,12 +509,23 @@ export default function FarmersPage() {
   const filtered = useMemo(() => {
     const q = search.toLowerCase().trim();
     if (!q) return farmers;
-    return farmers.filter(
-      (f) =>
-        f.name?.toLowerCase().includes(q) ||
-        String(f.mobile || "").includes(q) ||
-        f.email?.toLowerCase().includes(q)
-    );
+    return farmers.filter((f) => {
+      const memberId = (f.farmerMemberId || f.memberId || "").toLowerCase();
+      const idStr = String(f._id || "").toLowerCase();
+      const name = (f.name || "").toLowerCase();
+      const mobile = String(f.mobile || "");
+      const email = (f.email || "").toLowerCase();
+      const address = (f.address || f.village || "").toLowerCase();
+
+      return (
+        memberId.includes(q) ||
+        name.includes(q) ||
+        mobile.includes(q) ||
+        email.includes(q) ||
+        address.includes(q) ||
+        idStr.includes(q)
+      );
+    });
   }, [farmers, search]);
 
   return (
@@ -513,7 +546,7 @@ export default function FarmersPage() {
         <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
         <input
           type="text"
-          placeholder="Search by name, mobile or email..."
+          placeholder="Search by Farmer ID (e.g. MI-FAR-0001), Name, Mobile, Village..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="flex h-11 w-full rounded-xl border border-input/80 bg-white/90 dark:bg-slate-900 pl-10 pr-10 py-2 text-sm shadow-sm focus-visible:ring-2 focus-visible:ring-ring"
@@ -547,6 +580,7 @@ export default function FarmersPage() {
                 <thead className="bg-gradient-to-r from-slate-50 to-slate-100/70 dark:from-slate-900 dark:to-slate-900 border-b text-xs text-gray-500 uppercase tracking-wide">
                   <tr>
                     <th className="px-4 py-3 text-left font-medium">#</th>
+                    <th className="px-4 py-3 text-left font-medium">Farmer ID</th>
                     <th className="px-4 py-3 text-left font-medium">Name</th>
                     <th className="px-4 py-3 text-left font-medium">Mobile</th>
                     <th className="px-4 py-3 text-left font-medium hidden md:table-cell">Email</th>
@@ -559,6 +593,25 @@ export default function FarmersPage() {
                   {filtered.map((f, i) => (
                     <tr key={f._id} className="hover:bg-slate-50/90 dark:hover:bg-slate-800/70 transition-colors">
                       <td className="px-4 py-3.5 text-gray-400">{i + 1}</td>
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-1.5">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-mono font-bold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                            {f.farmerMemberId || f.memberId || f._id?.slice(-6)?.toUpperCase()}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const idVal = f.farmerMemberId || f.memberId || f._id;
+                              navigator.clipboard.writeText(idVal);
+                              toast.success(`Copied Farmer ID: ${idVal}`);
+                            }}
+                            className="p-1 rounded text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-slate-800 transition-colors"
+                            title="Copy Farmer ID"
+                          >
+                            <Copy className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </td>
                       <td className="px-4 py-3.5">
                         <div className="flex items-center gap-2.5">
                           <div className="w-8 h-8 rounded-full bg-primary/10 overflow-hidden flex items-center justify-center text-primary text-xs font-bold shrink-0 border border-slate-200 dark:border-slate-700">
@@ -634,7 +687,12 @@ export default function FarmersPage() {
                         )}
                       </div>
                       <div>
-                        <h3 className="font-semibold text-slate-900 dark:text-slate-100 text-sm leading-snug">{f.name}</h3>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="font-semibold text-slate-900 dark:text-slate-100 text-sm leading-snug">{f.name}</h3>
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                            {f.farmerMemberId || f.memberId || f._id?.slice(-6)?.toUpperCase()}
+                          </span>
+                        </div>
                         <div className="flex items-center gap-1.5 text-xs text-slate-500 mt-1">
                           <Phone className="h-3.5 w-3.5 text-slate-400" />
                           <a href={`tel:${f.mobile}`} className="hover:underline font-medium text-slate-700 dark:text-slate-355">{f.mobile}</a>

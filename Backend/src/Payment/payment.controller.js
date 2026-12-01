@@ -2,6 +2,7 @@ const crypto       = require("crypto");
 const { getRazorpay }        = require("../services/razorpay.service");
 const { PaymentModel }       = require("./payment.model");
 const { MilkModel }          = require("../Milk/milk.model");
+const StoreOrderModel        = require("../Store/models/storeOrder.model");
 const { emitPaymentCaptured } = require("../services/socketService");
 const { getBillingCycleDate, getBillingCycleEnd } = require("../utils/milkCalculator");
 const mongoose = require("mongoose");
@@ -506,7 +507,25 @@ exports.settleBillingPayment = async (req, res) => {
     const bufA = Number((agg.buffaloAmount || 0).toFixed(2));
     const bufR = bufL > 0 ? Number((bufA / bufL).toFixed(2)) : 0;
 
-    const amountInPaise = Math.round(Number(agg.totalAmount.toFixed(2)) * 100);
+    // ── Fetch Unsettled Store Adjustments (POS Milk Bill Deductions) ─────
+    const storeAdjustments = await StoreOrderModel.find({
+      adminId: req.admin.id,
+      farmerId: new mongoose.Types.ObjectId(farmerId),
+      paymentMethod: "farmer_milk_bill",
+      orderStatus: { $ne: "cancelled" },
+      adjustmentSettled: { $ne: true },
+    })
+      .select("orderNumber grandTotal items billDateStr createdAt")
+      .lean();
+
+    const totalAdjustments = storeAdjustments.reduce(
+      (sum, ord) => sum + (Number(ord.grandTotal) || 0),
+      0
+    );
+    const grossMilkAmount = Number(agg.totalAmount.toFixed(2));
+    const netPayable = Math.max(0, Number((grossMilkAmount - totalAdjustments).toFixed(2)));
+    const amountInPaise = Math.round(netPayable * 100);
+
     let payment;
     const settlementInternalOrderId = generateInternalOrderId({
       startDate: cycleStart,
@@ -515,6 +534,31 @@ exports.settleBillingPayment = async (req, res) => {
       farmerId,
     });
     const normalizedChannel = "cash";
+
+    const paymentNotes = {
+      cycleStart,
+      cycleEnd,
+      grossMilkAmount,
+      totalAdjustments: Number(totalAdjustments.toFixed(2)),
+      netPayable,
+      adjustedStoreOrders: storeAdjustments.map((o) => ({
+        orderNumber: o.orderNumber,
+        billDate: o.billDateStr || (o.createdAt ? new Date(o.createdAt).toISOString().slice(0, 10) : ""),
+        amount: o.grandTotal,
+        itemsSummary: (o.items || []).map((i) => `${i.name} (x${i.quantity})`).join(", "),
+      })),
+      totalLiters: Number(agg.totalLiters.toFixed(3)),
+      avgFat: Number((agg.avgFat || 0).toFixed(2)),
+      totalEntries: agg.totalEntries,
+      categories: agg.categories || [],
+      referenceId,
+      cowLiters: cowL,
+      cowAmount: cowA,
+      cowRate: cowR,
+      buffaloLiters: bufL,
+      buffaloAmount: bufA,
+      buffaloRate: bufR,
+    };
 
     if (paymentDbId) {
       payment = await PaymentModel.findOneAndUpdate(
@@ -528,21 +572,7 @@ exports.settleBillingPayment = async (req, res) => {
             paymentChannel: normalizedChannel,
             billingStartDate: cycleStart,
             billingEndDate: cycleEnd,
-            notes: {
-              cycleStart,
-              cycleEnd,
-              totalLiters: Number(agg.totalLiters.toFixed(3)),
-              avgFat: Number((agg.avgFat || 0).toFixed(2)),
-              totalEntries: agg.totalEntries,
-              categories: agg.categories || [],
-              referenceId,
-              cowLiters: cowL,
-              cowAmount: cowA,
-              cowRate: cowR,
-              buffaloLiters: bufL,
-              buffaloAmount: bufA,
-              buffaloRate: bufR,
-            },
+            notes: paymentNotes,
           },
         },
         { new: true }
@@ -564,21 +594,7 @@ exports.settleBillingPayment = async (req, res) => {
         billingStartDate: cycleStart,
         billingEndDate: cycleEnd,
         description: `Billing settled: ${cycleStart} to ${cycleEnd}`,
-        notes: {
-          cycleStart,
-          cycleEnd,
-          totalLiters: Number(agg.totalLiters.toFixed(3)),
-          avgFat: Number((agg.avgFat || 0).toFixed(2)),
-          totalEntries: agg.totalEntries,
-          categories: agg.categories || [],
-          referenceId,
-          cowLiters: cowL,
-          cowAmount: cowA,
-          cowRate: cowR,
-          buffaloLiters: bufL,
-          buffaloAmount: bufA,
-          buffaloRate: bufR,
-        },
+        notes: paymentNotes,
       }).save();
     }
 
@@ -592,6 +608,20 @@ exports.settleBillingPayment = async (req, res) => {
       paymentChannel: normalizedChannel,
     });
 
+    // ── Settle Linked Store Order Adjustments ─────────────────────────────
+    if (storeAdjustments.length > 0) {
+      await StoreOrderModel.updateMany(
+        { _id: { $in: storeAdjustments.map((o) => o._id) } },
+        {
+          $set: {
+            adjustmentSettled: true,
+            adjustmentSettledAt: new Date(),
+            adjustmentPaymentId: payment._id,
+          },
+        }
+      );
+    }
+
     return res.status(200).json({
       success: true,
       message: "Billing marked as paid successfully",
@@ -599,7 +629,11 @@ exports.settleBillingPayment = async (req, res) => {
         id: payment._id,
         mode: paymentMode,
         channel: normalizedChannel,
-        amount: payment.amountInRupees,
+        amount: netPayable,
+        grossMilkAmount,
+        totalAdjustments,
+        netPayable,
+        adjustedOrdersCount: storeAdjustments.length,
         referenceId: payment.notes?.referenceId || "",
       },
     });

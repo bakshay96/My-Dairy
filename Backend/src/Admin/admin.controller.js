@@ -16,7 +16,7 @@ const setAuthCookie = (res, token) => {
     httpOnly: true,
     secure: isProd,
     sameSite: isProd ? "none" : "lax",
-    maxAge: 30 * 60 * 1000, // 30 minutes
+    maxAge: 60 * 60 * 1000, // 60 minutes
   });
 };
 
@@ -133,7 +133,7 @@ const registerAdmin = async (req, res) => {
 
     const payload = { id: admin.id };
     const token = jwt.sign(payload, process.env.JWT_SECRET, {
-      expiresIn: "30m",
+      expiresIn: "60m",
     });
     setAuthCookie(res, token);
 
@@ -154,7 +154,7 @@ const registerAdmin = async (req, res) => {
         id: admin.id,
         shopName: admin.shopName,
       },
-      sessionExpiresAt: Date.now() + 30 * 60 * 1000,
+      sessionExpiresAt: Date.now() + 60 * 60 * 1000,
     }, "Registration successful", 201);
   } catch (error) {
     return res.sendError(error.message, 500);
@@ -193,7 +193,7 @@ const adminLogin = async (req, res) => {
 
     const payload = { id: admin.id };
     const token = jwt.sign(payload, process.env.JWT_SECRET, {
-      expiresIn: "30m",
+      expiresIn: "60m",
     });
     setAuthCookie(res, token);
 
@@ -214,7 +214,7 @@ const adminLogin = async (req, res) => {
         shopName: admin.shopName,
         id: admin.id,
       },
-      sessionExpiresAt: Date.now() + 30 * 60 * 1000,
+      sessionExpiresAt: Date.now() + 60 * 60 * 1000,
     }, "Login successful");
   } catch (error) {
     return res.sendError(error.message, 500);
@@ -232,7 +232,7 @@ const getCurrentUser = async (req, res) => {
         if (customer?.profilePhoto) {
           admin = await AdminModel.findByIdAndUpdate(admin._id || admin.id, { profilePhoto: customer.profilePhoto }, { new: true }).select("-password");
         }
-      } catch (e) {}
+      } catch (e) { }
     }
     return res.sendSuccess(
       { admin, sessionExpiresAt: req.tokenExp || Date.now() + 30 * 60 * 1000 },
@@ -488,7 +488,7 @@ const changeAdminPassword = async (req, res) => {
     if (oldPassword === newPassword) {
       return res.sendError("New password cannot be the same as the old password", 400);
     }
-    
+
     const admin = await AdminModel.findById(req.admin.id);
     if (!admin) return res.sendError("Admin not found", 404);
 

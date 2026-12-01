@@ -81,6 +81,7 @@ exports.createAdminProduct = async (req, res) => {
       price,
       mrp,
       costPrice,
+      minSellingPrice,
       stockQuantity,
       minStockAlert,
       isAvailable,
@@ -114,6 +115,7 @@ exports.createAdminProduct = async (req, res) => {
       price: Number(price),
       mrp: mrp ? Number(mrp) : Number(price),
       costPrice: costPrice ? Number(costPrice) : 0,
+      minSellingPrice: minSellingPrice !== undefined && minSellingPrice !== null && !isNaN(minSellingPrice) ? Number(minSellingPrice) : 0,
       stockQuantity: stockQuantity ? Number(stockQuantity) : 0,
       minStockAlert: minStockAlert ? Number(minStockAlert) : 5,
       isAvailable: isAvailable !== false,
@@ -207,7 +209,10 @@ exports.getPublicProducts = async (req, res) => {
     const { slug } = req.params;
     const { category, search, sort = "featured" } = req.query;
 
-    const profile = await StoreProfileModel.findOne({ slug: slug.toLowerCase() });
+    const cleanSlug = (slug || "").trim();
+    const profile = await StoreProfileModel.findOne({
+      $or: [{ slug: cleanSlug.toLowerCase() }, { publicStoreId: cleanSlug.toUpperCase() }],
+    });
     if (!profile) {
       return res.status(404).json({ success: false, message: "Store outlet not found" });
     }
