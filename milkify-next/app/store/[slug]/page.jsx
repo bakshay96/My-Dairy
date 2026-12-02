@@ -40,6 +40,10 @@ import {
   Lock,
   Key,
   Camera,
+  Flame,
+  Snowflake,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import axios from "axios";
@@ -47,6 +51,36 @@ import ThemeToggle from "@/components/ui/ThemeToggle";
 import { socket } from "@/lib/socket";
 
 const API_BASE = typeof window !== "undefined" ? "/api" : (process.env.NEXT_PUBLIC_API_URL || "http://localhost:3030/api");
+
+const STORE_CATEGORIES = [
+  { id: "dairy", label: "Dairy & Milk Products", shortLabel: "Dairy Products", emoji: "🥛" },
+  { id: "ghee_sweets", label: "Clarified Butter & Sweets", shortLabel: "Ghee & Sweets", emoji: "🍯" },
+  { id: "cold_beverages", label: "Chilled Beverages & Desserts", shortLabel: "Chilled Beverages", emoji: "❄️" },
+  { id: "farming", label: "Animal Nutrition & Cattle Feed", shortLabel: "Cattle Feed", emoji: "🌾" },
+  { id: "veterinary", label: "Veterinary & Livestock Care", shortLabel: "Livestock Care", emoji: "💊" },
+  { id: "dairy_equipment", label: "Dairy Equipment & Utilities", shortLabel: "Dairy Equipment", emoji: "🧰" },
+  { id: "kirana", label: "Household Staples & Groceries", shortLabel: "Groceries & Staples", emoji: "🛒" },
+];
+
+const getPublicCategoryMeta = (catId) =>
+  STORE_CATEGORIES.find((c) => c.id === catId) || {
+    id: catId || "dairy",
+    label: catId || "General",
+    shortLabel: catId || "General",
+    emoji: "📦",
+  };
+
+const computeCategoryCountsFromList = (list = []) => {
+  const counts = {};
+  STORE_CATEGORIES.forEach((c) => {
+    counts[c.id] = 0;
+  });
+  list.forEach((p) => {
+    const key = p?.category || "dairy";
+    counts[key] = (counts[key] || 0) + 1;
+  });
+  return counts;
+};
 
 const loadRazorpay = () => {
   return new Promise((resolve) => {
@@ -68,7 +102,16 @@ export default function PublicStorePage({ params }) {
 
   const [loading, setLoading] = useState(true);
   const [store, setStore] = useState(null);
-  const [categoryCounts, setCategoryCounts] = useState({ dairy: 0, farming: 0, kirana: 0 });
+  const [categoryCounts, setCategoryCounts] = useState({
+    dairy: 0,
+    ghee_sweets: 0,
+    cold_beverages: 0,
+    farming: 0,
+    veterinary: 0,
+    dairy_equipment: 0,
+    kirana: 0,
+  });
+  const [mostOrderedCategory, setMostOrderedCategory] = useState("dairy");
   const [products, setProducts] = useState([]);
 
   // Filters & Search
@@ -263,7 +306,21 @@ export default function PublicStorePage({ params }) {
 
       const prodRes = await axios.get(`${API_BASE}/store/public/outlet/${slug}/products`);
       if (prodRes.data?.success) {
-        setProducts(prodRes.data.products || []);
+        const fetchedProds = prodRes.data.products || [];
+        setProducts(fetchedProds);
+        if (prodRes.data.mostOrderedCategory) {
+          setMostOrderedCategory(prodRes.data.mostOrderedCategory);
+        }
+        setCategoryCounts((prev) => ({ ...prev, ...computeCategoryCountsFromList(fetchedProds) }));
+        setCart((prevCart) =>
+          prevCart
+            .map((item) => {
+              const live = fetchedProds.find((p) => p._id === item._id);
+              if (!live || live.isAvailable === false || live.stockQuantity < 1) return null;
+              return { ...live, quantity: Math.min(item.quantity, live.stockQuantity) };
+            })
+            .filter(Boolean)
+        );
       }
 
       // Fetch active offers and personalized coupons
@@ -336,8 +393,33 @@ export default function PublicStorePage({ params }) {
       const onInventoryUpdated = () => {
         axios.get(`${API_BASE}/store/public/outlet/${slug}/products`).then((res) => {
           if (res.data?.success) {
-            setProducts(res.data.products || []);
-            toast.info("Store inventory updated in real-time!");
+            const liveProds = res.data.products || [];
+            setProducts(liveProds);
+            if (res.data.mostOrderedCategory) {
+              setMostOrderedCategory(res.data.mostOrderedCategory);
+            }
+            setCategoryCounts((prev) => ({ ...prev, ...computeCategoryCountsFromList(liveProds) }));
+
+            setCart((prevCart) => {
+              if (!prevCart.length) return prevCart;
+              const removedNames = [];
+              const nextCart = prevCart
+                .map((item) => {
+                  const fresh = liveProds.find((p) => p._id === item._id);
+                  if (!fresh || fresh.isAvailable === false || fresh.stockQuantity < 1) {
+                    removedNames.push(item.name);
+                    return null;
+                  }
+                  return { ...fresh, quantity: Math.min(item.quantity, fresh.stockQuantity) };
+                })
+                .filter(Boolean);
+              if (removedNames.length > 0) {
+                toast.warning(`Removed out-of-stock item(s) from cart: ${removedNames.join(", ")}`);
+              }
+              return nextCart;
+            });
+
+            toast.info("Store inventory updated live!");
           }
         }).catch(() => {});
       };
@@ -457,46 +539,79 @@ export default function PublicStorePage({ params }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recipientVillage]);
 
-  // Cart operations
+  // Close right-side cart drawer cleanly on Escape key
+  useEffect(() => {
+    if (!isCartOpen) return;
+    const handleEsc = (e) => {
+      if (e.key === "Escape") setIsCartOpen(false);
+    };
+    window.addEventListener("keydown", handleEsc);
+    return () => window.removeEventListener("keydown", handleEsc);
+  }, [isCartOpen]);
+
+  const totalCartItems = useMemo(
+    () => cart.reduce((acc, item) => acc + (Number(item.quantity) || 0), 0),
+    [cart]
+  );
+
+  // Cart operations (auto-opens right-side cart sidebar when adding an item, pure state update so StrictMode never fires duplicate toasts)
   const addToCart = (product, quantity = 1) => {
-    setCart((prev) => {
-      const existing = prev.find((item) => item._id === product._id);
-      if (existing) {
-        const newQty = existing.quantity + quantity;
-        if (newQty > product.stockQuantity) {
-          toast.warning(`Only ${product.stockQuantity} items in stock!`);
-          return prev;
-        }
-        toast.success(`Updated ${product.name} quantity to ${newQty}`);
-        return prev.map((item) => (item._id === product._id ? { ...item, quantity: newQty } : item));
-      } else {
-        if (product.stockQuantity < 1) {
-          toast.error("Item is out of stock!");
-          return prev;
-        }
-        toast.success(`Added ${product.name} to cart`);
-        return [...prev, { ...product, quantity }];
+    if (product.isAvailable === false || product.stockQuantity < 1) {
+      toast.error(`${product.name} is currently Out of Stock!`);
+      return;
+    }
+
+    const existing = cart.find((item) => item._id === product._id);
+    if (existing) {
+      const newQty = existing.quantity + quantity;
+      if (newQty > product.stockQuantity) {
+        toast.warning(`Only ${product.stockQuantity} items in stock!`);
+        return;
       }
-    });
+      setCart((prev) =>
+        prev.map((item) => (item._id === product._id ? { ...item, quantity: newQty } : item))
+      );
+      toast.success(`Updated ${product.name} quantity to ${newQty}`);
+    } else {
+      setCart((prev) => [...prev, { ...product, quantity }]);
+      toast.success(`Added ${product.name} to cart`);
+    }
+
+    setIsCartOpen(true);
   };
 
   const updateQuantity = (productId, delta) => {
-    setCart((prev) => {
-      return prev
-        .map((item) => {
-          if (item._id === productId) {
-            const nextQty = item.quantity + delta;
-            if (nextQty <= 0) return null;
-            if (nextQty > item.stockQuantity) {
-              toast.warning(`Max stock reached: ${item.stockQuantity}`);
-              return item;
-            }
-            return { ...item, quantity: nextQty };
-          }
-          return item;
-        })
-        .filter(Boolean);
-    });
+    const existing = cart.find((item) => item._id === productId);
+    if (!existing) return;
+
+    const liveProduct = products.find((p) => p._id === productId);
+    const stockCap = liveProduct ? liveProduct.stockQuantity : existing.stockQuantity;
+
+    if (liveProduct && (liveProduct.isAvailable === false || stockCap < 1)) {
+      setCart((prev) => prev.filter((item) => item._id !== productId));
+      toast.error(`${existing.name} is now Out of Stock!`);
+      return;
+    }
+
+    const nextQty = existing.quantity + delta;
+    if (nextQty <= 0) {
+      setCart((prev) => prev.filter((item) => item._id !== productId));
+      return;
+    }
+
+    if (nextQty > stockCap) {
+      setCart((prev) =>
+        prev.map((item) => (item._id === productId ? { ...item, stockQuantity: stockCap } : item))
+      );
+      toast.warning(`Max stock reached: ${stockCap}`);
+      return;
+    }
+
+    setCart((prev) =>
+      prev.map((item) =>
+        item._id === productId ? { ...item, stockQuantity: stockCap, quantity: nextQty } : item
+      )
+    );
   };
 
   const removeFromCart = (productId) => {
@@ -506,16 +621,14 @@ export default function PublicStorePage({ params }) {
 
   // Wishlist toggle
   const toggleWishlist = (product) => {
-    setWishlist((prev) => {
-      const exists = prev.some((item) => item._id === product._id);
-      if (exists) {
-        toast.info(`Removed ${product.name} from wishlist`);
-        return prev.filter((item) => item._id !== product._id);
-      } else {
-        toast.success(`Saved ${product.name} to wishlist`);
-        return [...prev, product];
-      }
-    });
+    const exists = wishlist.some((item) => item._id === product._id);
+    if (exists) {
+      setWishlist((prev) => prev.filter((item) => item._id !== product._id));
+      toast.info(`Removed ${product.name} from wishlist`);
+    } else {
+      setWishlist((prev) => [...prev, product]);
+      toast.success(`Saved ${product.name} to wishlist`);
+    }
   };
 
   // Voucher & Offer operations
@@ -1460,7 +1573,11 @@ export default function PublicStorePage({ params }) {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 selection:bg-emerald-500/30 selection:text-emerald-700 dark:selection:text-emerald-300 transition-colors">
+    <div
+      className={`min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 selection:bg-emerald-500/30 selection:text-emerald-700 dark:selection:text-emerald-300 transition-all duration-300 ease-in-out ${
+        isCartOpen ? "lg:pr-[420px]" : ""
+      }`}
+    >
       {/* ─── TOP NOTIFICATION / GEOFENCE BANNER ─── */}
       <div className="bg-emerald-50 dark:bg-emerald-950/60 border-b border-emerald-200 dark:border-emerald-800/30 px-4 py-2 text-xs md:text-sm text-emerald-900 dark:text-emerald-200 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
@@ -1600,14 +1717,19 @@ export default function PublicStorePage({ params }) {
             </button>
 
             <button
-              onClick={() => setIsCartOpen(true)}
-              className="relative flex items-center gap-2.5 px-4 py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-xl shadow-md shadow-emerald-600/20 transition active:scale-95"
+              onClick={() => setIsCartOpen((prev) => !prev)}
+              aria-expanded={isCartOpen}
+              className={`relative flex items-center gap-2.5 px-4 py-3 font-semibold rounded-xl shadow-md transition active:scale-95 ${
+                isCartOpen
+                  ? "bg-slate-900 dark:bg-emerald-700 text-white shadow-slate-900/20"
+                  : "bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/20"
+              }`}
             >
               <ShoppingCart className="w-5 h-5" />
-              <span className="text-sm font-bold">₹{grandTotal}</span>
-              {cart.length > 0 && (
-                <span className="bg-emerald-800 text-emerald-100 text-xs px-2 py-0.5 rounded-full font-bold">
-                  {cart.reduce((a, b) => a + b.quantity, 0)}
+              <span className="text-sm font-bold">{isCartOpen ? "Hide Cart" : `₹${grandTotal}`}</span>
+              {totalCartItems > 0 && (
+                <span className="bg-emerald-800 text-emerald-100 text-xs px-2 py-0.5 rounded-full font-bold tabular-nums">
+                  {totalCartItems}
                 </span>
               )}
             </button>
@@ -1672,9 +1794,13 @@ export default function PublicStorePage({ params }) {
           <div className="flex items-center gap-2 overflow-x-auto pb-1 md:pb-0 scrollbar-none">
             {[
               { id: "all", label: "All Items", count: products.length },
-              { id: "dairy", label: "🥛 Dairy Products", count: categoryCounts.dairy },
-              { id: "farming", label: "🌾 Cattle Feed & Farm", count: categoryCounts.farming },
-              { id: "kirana", label: "🛒 Kirana & Daily", count: categoryCounts.kirana },
+              ...STORE_CATEGORIES.filter(
+                (c) => (categoryCounts[c.id] || 0) > 0 || ["dairy", "farming", "kirana"].includes(c.id)
+              ).map((c) => ({
+                id: c.id,
+                label: `${c.emoji} ${c.shortLabel}${c.id === mostOrderedCategory ? " 🔥" : ""}`,
+                count: categoryCounts[c.id] ?? products.filter((p) => p.category === c.id).length,
+              })),
               { id: "offers", label: "🎁 Offers & Deals", count: outletCoupons.length },
             ].map((tab) => (
               <button
@@ -1876,40 +2002,66 @@ export default function PublicStorePage({ params }) {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
+          <div
+            className={`grid gap-5 ${
+              isCartOpen
+                ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3"
+                : "grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4"
+            }`}
+          >
             {displayedProducts.map((product) => {
               const inCart = cart.find((item) => item._id === product._id);
               const isWishlisted = wishlist.some((item) => item._id === product._id);
               const hasDiscount = product.mrp > product.price;
               const discountPercent = hasDiscount ? Math.round(((product.mrp - product.price) / product.mrp) * 100) : 0;
               const savingsAmount = hasDiscount ? Math.round(product.mrp - product.price) : 0;
+              const isOutOfStock = product.stockQuantity < 1 || product.isAvailable === false;
+              const catMeta = getPublicCategoryMeta(product.category);
+              const isMostOrderedCat = product.category === mostOrderedCategory;
 
               return (
                 <div
                   key={product._id}
-                  className="group relative bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 hover:border-emerald-500/50 hover:shadow-xl hover:-translate-y-1.5 transition-all duration-300 flex flex-col justify-between overflow-hidden shadow-xs"
+                  className={`group relative bg-white dark:bg-slate-900 rounded-3xl border transition-all duration-300 flex flex-col justify-between overflow-hidden shadow-xs ${
+                    isOutOfStock
+                      ? "border-rose-200 dark:border-rose-900/50 opacity-85"
+                      : "border-slate-200/90 dark:border-slate-800 hover:border-emerald-500/50 hover:shadow-xl hover:-translate-y-1.5"
+                  }`}
                 >
                   {/* Image & Floating Interactive Badges */}
                   <div className="relative aspect-square w-full bg-gradient-to-b from-slate-50 to-slate-100/70 dark:from-slate-900/70 dark:to-slate-950 overflow-hidden flex items-center justify-center p-3">
                     {product.images && product.images.length > 0 ? (
-                      <Image
-                        src={product.images[0]}
+                      <img
+                        src={product.imageGallery?.mainImages?.[0] || product.images[0]}
                         alt={product.name}
-                        width={300}
-                        height={300}
-                        className="w-full h-full object-cover rounded-2xl group-hover:scale-108 transition-transform duration-500 ease-out"
+                        className={`w-full h-full object-cover rounded-2xl transition-transform duration-500 ease-out ${
+                          isOutOfStock ? "grayscale opacity-60" : "group-hover:scale-108"
+                        }`}
                       />
                     ) : (
-                      <div className="flex flex-col items-center justify-center text-slate-400 dark:text-slate-500">
-                        {product.category === "dairy" && <span className="text-5xl group-hover:scale-110 transition-transform duration-300">🥛</span>}
-                        {product.category === "farming" && <span className="text-5xl group-hover:scale-110 transition-transform duration-300">🌾</span>}
-                        {product.category === "kirana" && <span className="text-5xl group-hover:scale-110 transition-transform duration-300">🛒</span>}
+                      <div className={`flex flex-col items-center justify-center text-slate-400 dark:text-slate-500 ${isOutOfStock ? "grayscale opacity-60" : ""}`}>
+                        <span className="text-5xl group-hover:scale-110 transition-transform duration-300">{catMeta.emoji}</span>
                         <span className="text-[11px] font-semibold mt-2 text-slate-400">Pure Farm Quality</span>
                       </div>
                     )}
 
-                    {/* Top Left: Discount & Savings Badge */}
+                    {/* Out of Stock Overlay */}
+                    {isOutOfStock && (
+                      <div className="absolute inset-0 bg-slate-900/35 backdrop-blur-[1px] flex items-center justify-center pointer-events-none">
+                        <span className="px-4 py-1.5 rounded-full bg-rose-600 text-white text-xs font-black tracking-wider uppercase shadow-lg border border-white/30">
+                          Out of Stock
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Top Left: Discount, Savings & Most Ordered Category Badges */}
                     <div className="absolute top-3 left-3 flex flex-col gap-1 items-start">
+                      {isMostOrderedCat && !isOutOfStock && (
+                        <div className="bg-amber-500 text-white text-[10px] font-black px-2 py-0.5 rounded-lg shadow-md flex items-center gap-1">
+                          <Flame className="w-3 h-3" />
+                          <span>Most Ordered</span>
+                        </div>
+                      )}
                       {hasDiscount && (
                         <div className="bg-rose-600 text-white text-[11px] font-black px-2.5 py-0.5 rounded-lg shadow-md flex items-center gap-1">
                           <Percent className="w-3 h-3" />
@@ -1936,14 +2088,24 @@ export default function PublicStorePage({ params }) {
                       <Heart className="w-4 h-4 fill-current" />
                     </button>
 
-                    {/* Bottom Left: Category & Quality Tag */}
-                    <div className="absolute bottom-3 left-3">
-                      <span className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white/95 dark:bg-slate-950/80 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-300 capitalize flex items-center gap-1 shadow-xs">
-                        {product.category === "dairy" && "🥛 Dairy"}
-                        {product.category === "farming" && "🌾 Cattle Feed"}
-                        {product.category === "kirana" && "🛒 Kirana"}
-                        {product.category !== "dairy" && product.category !== "farming" && product.category !== "kirana" && product.category}
-                      </span>
+                    {/* Bottom Left: Category & Cold-Store Tag */}
+                    <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-1">
+                      <div className="flex flex-wrap gap-1">
+                        <span className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white/95 dark:bg-slate-950/80 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-300 flex items-center gap-1 shadow-xs">
+                          {catMeta.emoji} {catMeta.shortLabel}
+                        </span>
+                        {(product.storageType === "chilled" || product.storageType === "frozen") && (
+                          <span className="px-2 py-1 rounded-lg text-[10px] font-bold bg-cyan-50/95 dark:bg-cyan-950/85 border border-cyan-200 dark:border-cyan-800 text-cyan-700 dark:text-cyan-300 flex items-center gap-1 shadow-xs">
+                            <Snowflake className="w-2.5 h-2.5" />
+                            {product.storageType === "frozen" ? "Frozen" : "Chilled"}
+                          </span>
+                        )}
+                      </div>
+                      {product.imageGallery?.brandImages?.[0] && (
+                        <div className="w-7 h-7 rounded-lg bg-white p-0.5 border border-slate-200 shadow-sm overflow-hidden shrink-0">
+                          <img src={product.imageGallery.brandImages[0]} alt={product.brand || "Brand"} className="w-full h-full object-contain rounded" />
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1987,10 +2149,14 @@ export default function PublicStorePage({ params }) {
                         <span className="text-[10px] text-slate-400 font-medium">per {product.unit}</span>
                       </div>
 
-                      {product.stockQuantity < 1 ? (
-                        <span className="text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 px-3 py-1 rounded-xl border border-rose-500/20">
+                      {isOutOfStock ? (
+                        <button
+                          type="button"
+                          disabled
+                          className="text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 px-3 py-2 rounded-xl border border-rose-500/20 cursor-not-allowed"
+                        >
                           Out of Stock
-                        </span>
+                        </button>
                       ) : inCart ? (
                         <div className="flex items-center bg-gradient-to-r from-emerald-600 to-teal-600 rounded-xl overflow-hidden shadow-md shadow-emerald-600/20">
                           <button
@@ -2027,29 +2193,103 @@ export default function PublicStorePage({ params }) {
         )}
       </main>
 
-      {/* ─── SLIDE-OVER CART DRAWER ─── */}
-      {isCartOpen && (
-        <div className="fixed inset-0 z-50 overflow-hidden">
-          <div
-            className="absolute inset-0 bg-black/70 backdrop-blur-sm transition-opacity"
-            onClick={() => setIsCartOpen(false)}
-          />
+      {/* ─── FLOATING ACTIVE CART OVERFLOW ICON & RIGHT-EDGE TAB (VISIBLE WHEN CART HAS ITEMS & DRAWER CLOSED) ─── */}
+      {!isCartOpen && totalCartItems > 0 && (
+        <>
+          {/* Docked Right-Edge Pull Tab (Desktop/Tablet, matching Admin POS) */}
+          <button
+            type="button"
+            onClick={() => setIsCartOpen(true)}
+            aria-label="Open Cart Drawer from right"
+            className="hidden sm:flex fixed right-0 top-1/2 -translate-y-1/2 z-40 flex-col items-center gap-1.5 py-3 px-2 rounded-l-2xl bg-emerald-600 hover:bg-emerald-500 text-white shadow-xl border-y border-l border-emerald-400/40 transition-all duration-200 active:scale-95"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            <ShoppingCart className="w-4 h-4" />
+            <span className="text-[10px] font-black tabular-nums px-1.5 py-0.5 rounded-full bg-white/20">
+              {totalCartItems}
+            </span>
+          </button>
 
-          <div className="fixed inset-y-0 right-0 max-w-full flex pl-10">
-            <div className="w-screen max-w-md bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 flex flex-col justify-between shadow-2xl">
-              {/* Drawer Header */}
-              <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <ShoppingBag className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                  <h2 className="text-lg font-bold text-slate-900 dark:text-white">Your Cart ({cart.length})</h2>
-                </div>
-                <button
-                  onClick={() => setIsCartOpen(false)}
-                  className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
+          {/* Active Overflow Floating Cart Pill (All Screen Sizes) */}
+          <button
+            type="button"
+            onClick={() => setIsCartOpen(true)}
+            aria-label="Open Active Cart"
+            className="fixed bottom-5 right-5 z-40 flex items-center gap-3 pl-4 pr-3.5 py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-2xl shadow-emerald-600/35 border border-emerald-400/50 transition-all duration-200 hover:-translate-y-0.5 active:scale-95"
+          >
+            <span className="relative flex items-center justify-center">
+              <ShoppingCart className="w-5 h-5" />
+              <span className="absolute -top-2 -right-2.5 min-w-[20px] h-[20px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center border-2 border-emerald-600 tabular-nums shadow-sm">
+                {totalCartItems}
+              </span>
+            </span>
+            <div className="text-left leading-tight">
+              <span className="block text-[10px] font-bold text-emerald-100 uppercase tracking-wider">
+                Active Cart ({totalCartItems})
+              </span>
+              <span className="block text-sm font-black tabular-nums">₹{grandTotal}</span>
+            </div>
+            <ChevronLeft className="w-4 h-4 text-emerald-100" />
+          </button>
+        </>
+      )}
+
+      {/* Mobile Backdrop Overlay (< lg so Desktop product catalog remains interactive while cart is open) */}
+      {isCartOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-xs lg:hidden transition-opacity"
+          onClick={() => setIsCartOpen(false)}
+        />
+      )}
+
+      {/* ─── RIGHT-SIDE SLIDING CART SIDEBAR (MATCHING ADMIN POS DRAWER) ─── */}
+      <aside
+        aria-label="Public Store Cart Sidebar"
+        aria-hidden={!isCartOpen}
+        className={`fixed top-0 right-0 bottom-0 z-50 w-full sm:w-[420px] bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col justify-between transition-transform duration-300 ease-in-out ${
+          isCartOpen ? "translate-x-0" : "translate-x-full pointer-events-none"
+        }`}
+      >
+        {/* Drawer Header */}
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/70 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2.5">
+            <div className="p-1.5 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+              <ShoppingBag className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900 dark:text-white leading-tight">
+                Your Cart ({totalCartItems})
+              </h2>
+              <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                Express Village Delivery &amp; Counter Pickup
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            {cart.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCart([]);
+                  toast.info("Cart cleared");
+                }}
+                className="text-[11px] font-bold text-rose-500 hover:text-rose-600 px-2 py-1 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition"
+              >
+                Clear
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsCartOpen(false)}
+              title="Close Cart to Right Side"
+              aria-label="Close Cart Sidebar"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-200/70 dark:bg-slate-800 hover:bg-slate-300/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition active:scale-95"
+            >
+              <span>Close</span>
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
 
               {/* Free Delivery Goal Bar */}
               {store?.freeDeliveryThreshold && (
@@ -2630,10 +2870,7 @@ export default function PublicStorePage({ params }) {
                   </button>
                 </div>
               )}
-            </div>
-          </div>
-        </div>
-      )}
+      </aside>
 
       {/* ─── SLIDE-OVER WISHLIST DRAWER ─── */}
       {isWishlistOpen && (

@@ -13,6 +13,8 @@ const {
   getAdminProducts,
   createAdminProduct,
   updateAdminProduct,
+  restockAdminProduct,
+  uploadAdminProductImages,
   deleteAdminProduct,
   getPublicProducts,
 
@@ -93,8 +95,16 @@ storeRouter.get("/admin/qrcode", authMiddleware, subscriptionGuard, getStoreQrCo
 storeRouter.put("/admin/profile", authMiddleware, subscriptionGuard, updateMyStoreProfile);
 
 storeRouter.get("/admin/products", authMiddleware, subscriptionGuard, getAdminProducts);
+storeRouter.post(
+  "/admin/products/upload-images",
+  authMiddleware,
+  subscriptionGuard,
+  upload.array("images", 12),
+  uploadAdminProductImages
+);
 storeRouter.post("/admin/products", authMiddleware, subscriptionGuard, createAdminProduct);
 storeRouter.put("/admin/products/:id", authMiddleware, subscriptionGuard, updateAdminProduct);
+storeRouter.patch("/admin/products/:id/restock", authMiddleware, subscriptionGuard, restockAdminProduct);
 storeRouter.delete("/admin/products/:id", authMiddleware, subscriptionGuard, deleteAdminProduct);
 
 storeRouter.post("/admin/pos-sale", authMiddleware, subscriptionGuard, createPosCounterSale);

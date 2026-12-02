@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import api from "@/lib/api";
@@ -9,6 +9,7 @@ import { toast } from "@/lib/toast";
 import {
   Package,
   Plus,
+  Minus,
   Search,
   AlertTriangle,
   Printer,
@@ -48,6 +49,12 @@ import {
   Tag,
   Users,
   ShoppingCart,
+  Flame,
+  Snowflake,
+  RefreshCw,
+  LayoutGrid,
+  List,
+  ImagePlus,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
@@ -58,6 +65,158 @@ import { socket } from "@/lib/socket";
 import { useAuthStore } from "@/lib/store";
 import { CopyIcon } from "lucide-react";
 import { IndianRupee } from "lucide-react";
+import { Edit3 } from "lucide-react";
+
+const STORE_CATEGORY_LIST = [
+  {
+    id: "dairy",
+    label: "Dairy & Milk Products",
+    shortLabel: "Dairy Products",
+    emoji: "🥛",
+    subCategories: [
+      "Fresh Liquid Milk",
+      "Cultured Curd & Yogurt",
+      "Paneer & Cottage Cheese",
+      "Table Butter & Fresh Cream",
+      "Flavored Dairy Beverages",
+    ],
+  },
+  {
+    id: "ghee_sweets",
+    label: "Clarified Butter & Sweets",
+    shortLabel: "Ghee & Sweets",
+    emoji: "🍯",
+    subCategories: [
+      "Pure Cow Clarified Butter (Ghee)",
+      "Pure Buffalo Clarified Butter (Ghee)",
+      "Traditional Milk Confectionery",
+      "Khoya & Condensed Milk Solids",
+    ],
+  },
+  {
+    id: "cold_beverages",
+    label: "Chilled Beverages & Desserts",
+    shortLabel: "Chilled Beverages",
+    emoji: "❄️",
+    subCategories: [
+      "Chilled Lassi & Spiced Buttermilk",
+      "Ice Cream & Frozen Desserts",
+      "Cold Flavored Milk Bottles",
+      "Refrigerated Dairy Smoothies",
+    ],
+  },
+  {
+    id: "farming",
+    label: "Animal Nutrition & Cattle Feed",
+    shortLabel: "Cattle Feed",
+    emoji: "🌾",
+    subCategories: [
+      "Balanced Cattle Concentrate",
+      "High-Yield Dairy Pellet Feed",
+      "Mineral & Vitamin Supplements",
+      "Silage & Dry Fodder Ration",
+    ],
+  },
+  {
+    id: "veterinary",
+    label: "Veterinary & Livestock Care",
+    shortLabel: "Livestock Care",
+    emoji: "💊",
+    subCategories: [
+      "Oral Calcium & Nutritional Tonics",
+      "Udder Hygiene & Mastitis Care",
+      "Mineral Lick Blocks & Electrolytes",
+      "Deworming & Herd Immunity",
+    ],
+  },
+  {
+    id: "dairy_equipment",
+    label: "Dairy Equipment & Utilities",
+    shortLabel: "Dairy Equipment",
+    emoji: "🧰",
+    subCategories: [
+      "Milk Collection Cans & Vessels",
+      "Milk Filtration & Testing Instruments",
+      "Milking Machine & Parlor Accessories",
+    ],
+  },
+  {
+    id: "kirana",
+    label: "Household Staples & Groceries",
+    shortLabel: "Groceries & Staples",
+    emoji: "🛒",
+    subCategories: [
+      "Grains, Flours & Pulses",
+      "Edible Oils & Culinary Spices",
+      "Tea, Coffee & Dry Provisions",
+      "Daily Household Consumables",
+    ],
+  },
+];
+
+const IMAGE_SUBCATEGORY_LIST = [
+  {
+    key: "mainImages",
+    label: "Primary Product Images",
+    hint: "Main front-facing showcase photos (first photo appears on store cards)",
+  },
+  {
+    key: "brandImages",
+    label: "Brand & Manufacturer Images",
+    hint: "Brand trademark logo, seal, or manufacturer verification badge",
+  },
+  {
+    key: "packagingImages",
+    label: "Packaging & Nutritional Labels",
+    hint: "Back label, nutritional table, FSSAI mark & batch print details",
+  },
+  {
+    key: "additionalImages",
+    label: "Additional & Cold-Storage Views",
+    hint: "Side angles, chiller storage view, or multi-pack contents",
+  },
+];
+
+const EMPTY_IMAGE_GALLERY = () => ({
+  mainImages: [],
+  brandImages: [],
+  packagingImages: [],
+  additionalImages: [],
+});
+
+const getCategoryMeta = (catId) =>
+  STORE_CATEGORY_LIST.find((c) => c.id === catId) || {
+    id: catId || "dairy",
+    label: catId || "General Merchandise",
+    shortLabel: catId || "General",
+    emoji: "📦",
+    subCategories: [],
+  };
+
+const normalizeGalleryFromProduct = (prod) => {
+  const g = prod?.imageGallery || {};
+  const mainImages = Array.isArray(g.mainImages) ? [...g.mainImages].filter(Boolean) : [];
+  const brandImages = Array.isArray(g.brandImages) ? [...g.brandImages].filter(Boolean) : [];
+  const packagingImages = Array.isArray(g.packagingImages) ? [...g.packagingImages].filter(Boolean) : [];
+  const additionalImages = Array.isArray(g.additionalImages) ? [...g.additionalImages].filter(Boolean) : [];
+  const legacyImgs = Array.isArray(prod?.images) ? prod.images.filter(Boolean) : [];
+
+  if (mainImages.length === 0 && legacyImgs.length > 0 && brandImages.length === 0 && packagingImages.length === 0 && additionalImages.length === 0) {
+    mainImages.push(legacyImgs[0]);
+    additionalImages.push(...legacyImgs.slice(1));
+  }
+
+  return { mainImages, brandImages, packagingImages, additionalImages };
+};
+
+const POS_SEARCH_IDEAS = [
+  { placeholder: "Search 'Buffalo Milk', 'Paneer' or 'Dahi'...", chip: "Buffalo Milk", query: "Buffalo" },
+  { placeholder: "Try searching 'A2 Bilona Ghee' or 'Makkhan'...", chip: "A2 Ghee", query: "Ghee" },
+  { placeholder: "Find cold store items like 'Sweet Lassi' or 'Kulfi'...", chip: "Chilled Lassi", query: "Lassi" },
+  { placeholder: "Search 'Cattle Feed', 'Khal', or 'BioMin Mineral'...", chip: "Cattle Feed", query: "Feed" },
+  { placeholder: "Try 'Calcium Gel', 'Dewormer', or 'Udder Gel'...", chip: "Calcium Tonic", query: "Calcium" },
+  { placeholder: "Search 'Milk Can 20L', 'Lactometer', or 'Strainer'...", chip: "Milk Can", query: "Milk Can" },
+];
 
 export default function DairyAdminStorePage() {
   const { user } = useAuthStore();
@@ -91,18 +250,41 @@ export default function DairyAdminStorePage() {
   const [copiedStoreLink, setCopiedStoreLink] = useState(false);
   const [copiedStoreId, setCopiedStoreId] = useState(false);
 
-  // Inventory Products
+  // Inventory Products & Cold-Store Business Management
   const [products, setProducts] = useState([]);
+  const [mostOrderedCategory, setMostOrderedCategory] = useState("dairy");
   const [productCategoryFilter, setProductCategoryFilter] = useState("all");
+  const [productStockFilter, setProductStockFilter] = useState("all"); // all | in | low | out | chilled | frozen
+  const [inventoryViewMode, setInventoryViewMode] = useState("cards"); // cards | table
   const [productSearch, setProductSearch] = useState("");
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
   const [editingProductId, setEditingProductId] = useState(null);
+  const [viewingProduct, setViewingProduct] = useState(null);
+  const [activeInspectorImage, setActiveInspectorImage] = useState("");
+  const [uploadingImageCategory, setUploadingImageCategory] = useState("");
+  const [customImageUrlInput, setCustomImageUrlInput] = useState({
+    mainImages: "",
+    brandImages: "",
+    packagingImages: "",
+    additionalImages: "",
+  });
+  const [restockModal, setRestockModal] = useState({
+    isOpen: false,
+    product: null,
+    addQuantity: 20,
+    batchNumber: "",
+    expiryDate: "",
+    costPrice: "",
+    price: "",
+    supplierName: "",
+    loading: false,
+  });
   const [productSubmitting, setProductSubmitting] = useState(false);
   const [previewImageUrl, setPreviewImageUrl] = useState("");
   const [productForm, setProductForm] = useState({
     name: "",
     category: "dairy",
-    subCategory: "Milk & Ghee",
+    subCategory: "Fresh Liquid Milk",
     brand: "",
     sku: "",
     barcode: "",
@@ -114,10 +296,24 @@ export default function DairyAdminStorePage() {
     minStockAlert: 10,
     unit: "liter",
     packageSize: "1 Liter Pouch",
+    storageType: "chilled",
+    storageTempRange: "2°C to 4°C",
+    batchNumber: "",
+    expiryDate: "",
+    shelfLifeDays: 3,
+    hsnCode: "",
+    gstRate: 5,
+    supplierName: "",
     description: "",
     images: "",
+    imageGallery: EMPTY_IMAGE_GALLERY(),
     isAvailable: true,
   });
+
+  // POS Interactive Category Scrollspy & Dynamic Search Hints
+  const [posActiveScrollCategory, setPosActiveScrollCategory] = useState("dairy");
+  const [posSearchHintIndex, setPosSearchHintIndex] = useState(0);
+  const posSectionRefs = useRef({});
 
   // Delete Warning Confirmation Modal State
   const [deleteModal, setDeleteModal] = useState({
@@ -230,6 +426,9 @@ export default function DairyAdminStorePage() {
       }
       if (productsRes.data?.products) {
         setProducts(productsRes.data.products);
+      }
+      if (productsRes.data?.mostOrderedCategory) {
+        setMostOrderedCategory(productsRes.data.mostOrderedCategory);
       }
 
       const resolvedAdmin = adminRes.data?.data?.admin || adminRes.data?.admin || profileRes.data?.admin || user;
@@ -586,15 +785,74 @@ export default function DairyAdminStorePage() {
       fetchAllStoreData();
     };
 
+    const handleInventorySynced = async () => {
+      try {
+        const res = await api.get("/store/admin/products");
+        if (res.data?.products) {
+          const freshList = res.data.products;
+          setProducts(freshList);
+          if (res.data.mostOrderedCategory) setMostOrderedCategory(res.data.mostOrderedCategory);
+          setPosCart((prev) =>
+            prev
+              .map((ci) => {
+                const live = freshList.find((p) => p._id === ci.productId);
+                if (!live || live.isAvailable === false || live.stockQuantity < 1) return null;
+                return {
+                  ...ci,
+                  price: live.price,
+                  stock: live.stockQuantity,
+                  quantity: Math.min(ci.quantity, live.stockQuantity),
+                };
+              })
+              .filter(Boolean)
+          );
+        }
+      } catch { }
+    };
+
     socket.on("store:new_order", handleNewStoreOrder);
     socket.on("store:order_status_updated", handleNewStoreOrder);
+    socket.on("store:inventory_updated", handleInventorySynced);
 
     return () => {
       socket.off("store:new_order", handleNewStoreOrder);
       socket.off("store:order_status_updated", handleNewStoreOrder);
+      socket.off("store:inventory_updated", handleInventorySynced);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, selectedDate]);
+
+  // Rotate POS Search Hint Ideas every 2.8 seconds when search input is empty
+  useEffect(() => {
+    if (activeTab !== "pos" || posSearchTerm.trim()) return;
+    const timer = setInterval(() => {
+      setPosSearchHintIndex((prev) => (prev + 1) % POS_SEARCH_IDEAS.length);
+    }, 2800);
+    return () => clearInterval(timer);
+  }, [activeTab, posSearchTerm]);
+
+  // Realtime Scrollspy for POS Category sections when scrolling "All Items"
+  useEffect(() => {
+    if (activeTab !== "pos" || posCategory !== "all" || posSearchTerm.trim()) return;
+    if (typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (visible.length > 0) {
+          const catId = visible[0].target.getAttribute("data-pos-cat");
+          if (catId) setPosActiveScrollCategory(catId);
+        }
+      },
+      { root: null, rootMargin: "-140px 0px -55% 0px", threshold: 0.05 }
+    );
+
+    const els = Object.values(posSectionRefs.current || {}).filter(Boolean);
+    els.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [activeTab, posCategory, posSearchTerm, products.length]);
 
   // Auto-fetch QR code if not loaded when switching to Profile tab
   useEffect(() => {
@@ -750,34 +1008,96 @@ export default function DairyAdminStorePage() {
         (p) =>
           p.name.toLowerCase().includes(q) ||
           p.sku.toLowerCase().includes(q) ||
-          (p.brand && p.brand.toLowerCase().includes(q))
+          (p.brand && p.brand.toLowerCase().includes(q)) ||
+          (p.subCategory && p.subCategory.toLowerCase().includes(q))
       )
       .slice(0, 6);
   }, [products, posSearchTerm]);
 
-  // Category products for POS cards
+  // Category & Search-filtered products for POS cards (in-stock sorted before out-of-stock)
   const posDisplayedProducts = useMemo(() => {
-    return products.filter((p) => {
-      if (posCategory !== "all" && p.category !== posCategory) return false;
-      return true;
-    });
-  }, [products, posCategory]);
+    const q = posSearchTerm.trim().toLowerCase();
+    return products
+      .filter((p) => {
+        if (posCategory !== "all" && p.category !== posCategory) return false;
+        if (q) {
+          return (
+            p.name.toLowerCase().includes(q) ||
+            (p.sku && p.sku.toLowerCase().includes(q)) ||
+            (p.brand && p.brand.toLowerCase().includes(q)) ||
+            (p.subCategory && p.subCategory.toLowerCase().includes(q)) ||
+            (p.category && p.category.toLowerCase().includes(q))
+          );
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const aOk = a.isAvailable !== false && a.stockQuantity > 0 ? 1 : 0;
+        const bOk = b.isAvailable !== false && b.stockQuantity > 0 ? 1 : 0;
+        if (aOk !== bOk) return bOk - aOk;
+        return (b.orderedCount || b.totalSoldCount || 0) - (a.orderedCount || a.totalSoldCount || 0);
+      });
+  }, [products, posCategory, posSearchTerm]);
 
-  // Filtered Products for Inventory
+  // Inventory Stock State Summary (Out of Stock, Low Stock Margin, Healthy In Stock)
+  const inventoryStockSummary = useMemo(() => {
+    const outOfStockItems = [];
+    const lowStockItems = [];
+    const inStockItems = [];
+    let chilledCount = 0;
+    let frozenCount = 0;
+
+    for (const p of products) {
+      if (p.storageType === "chilled") chilledCount++;
+      if (p.storageType === "frozen") frozenCount++;
+      const minThreshold = p.minStockAlert ?? 5;
+      const isOut = p.isAvailable === false || p.stockQuantity <= 0;
+      const isLow = !isOut && p.stockQuantity <= minThreshold;
+
+      if (isOut) outOfStockItems.push(p);
+      else if (isLow) lowStockItems.push(p);
+      else inStockItems.push(p);
+    }
+
+    return { outOfStockItems, lowStockItems, inStockItems, chilledCount, frozenCount };
+  }, [products]);
+
+  // Filtered Products for Inventory Tab
   const filteredProducts = useMemo(() => {
+    const q = productSearch.toLowerCase().trim();
     return products.filter((p) => {
       const matchCategory = productCategoryFilter === "all" || p.category === productCategoryFilter;
+      const minThreshold = p.minStockAlert ?? 5;
+      const isOut = p.stockQuantity <= 0 || p.isAvailable === false;
+      const isLow = !isOut && p.stockQuantity <= minThreshold;
+      const isIn = !isOut && !isLow;
+      let matchStock = true;
+      if (productStockFilter === "in") {
+        matchStock = isIn;
+      } else if (productStockFilter === "low") {
+        matchStock = isLow;
+      } else if (productStockFilter === "out") {
+        matchStock = isOut;
+      } else if (productStockFilter === "chilled") {
+        matchStock = p.storageType === "chilled";
+      } else if (productStockFilter === "frozen") {
+        matchStock = p.storageType === "frozen";
+      }
       const matchSearch =
-        p.name.toLowerCase().includes(productSearch.toLowerCase()) ||
-        p.sku.toLowerCase().includes(productSearch.toLowerCase()) ||
-        (p.brand && p.brand.toLowerCase().includes(productSearch.toLowerCase()));
-      return matchCategory && matchSearch;
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        (p.sku && p.sku.toLowerCase().includes(q)) ||
+        (p.brand && p.brand.toLowerCase().includes(q)) ||
+        (p.subCategory && p.subCategory.toLowerCase().includes(q)) ||
+        (p.batchNumber && p.batchNumber.toLowerCase().includes(q)) ||
+        (p.supplierName && p.supplierName.toLowerCase().includes(q));
+      return matchCategory && matchStock && matchSearch;
     });
-  }, [products, productCategoryFilter, productSearch]);
+  }, [products, productCategoryFilter, productStockFilter, productSearch]);
 
   // Add Item to POS Cart (and auto-open right-side cart drawer)
   const handleAddToPosCart = (product) => {
-    if (product.stockQuantity < 1) {
+    if (product.isAvailable === false || product.stockQuantity < 1) {
       toast.warning(`${product.name} is currently out of stock!`);
       return;
     }
@@ -1015,16 +1335,162 @@ export default function DairyAdminStorePage() {
     window.open(printUrl, "_blank", "width=460,height=680,menubar=no,toolbar=no,location=no,status=no");
   };
 
+  // Client-side compression fallback to keep multi-image payloads fast when S3 is unconfigured
+  const readCompressedImageDataUrl = (file) =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new window.Image();
+        img.onload = () => {
+          const maxDim = 900;
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL("image/jpeg", 0.82));
+          } else {
+            resolve(reader.result);
+          }
+        };
+        img.onerror = () => resolve(reader.result);
+        img.src = reader.result;
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+
+  // Upload multiple images under a formal image sub-category (mainImages, brandImages, packagingImages, additionalImages)
+  const handleUploadCategoryImages = async (e, galleryKey) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (!files.length) return;
+
+    const validFiles = files.filter((f) => f.size <= 5 * 1024 * 1024);
+    if (validFiles.length < files.length) {
+      toast.warning("Some files exceed the 5 MB limit and were skipped.");
+    }
+    if (!validFiles.length) return;
+
+    setUploadingImageCategory(galleryKey);
+    try {
+      const formData = new FormData();
+      formData.append("imageCategory", galleryKey);
+      validFiles.forEach((f) => formData.append("images", f));
+
+      const res = await api.post("/store/admin/products/upload-images", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+
+      let uploadedUrls = Array.isArray(res.data?.urls) ? res.data.urls : [];
+      if (!uploadedUrls.length) {
+        uploadedUrls = await Promise.all(validFiles.map((f) => readCompressedImageDataUrl(f)));
+      }
+
+      setProductForm((prev) => {
+        const currentGallery = prev.imageGallery || EMPTY_IMAGE_GALLERY();
+        const existingArr = Array.isArray(currentGallery[galleryKey]) ? currentGallery[galleryKey] : [];
+        const nextArr = [...new Set([...existingArr, ...uploadedUrls])];
+        const nextGallery = { ...currentGallery, [galleryKey]: nextArr };
+        const mergedPreview =
+          nextGallery.mainImages[0] ||
+          nextGallery.brandImages[0] ||
+          nextGallery.packagingImages[0] ||
+          nextGallery.additionalImages[0] ||
+          "";
+        if (mergedPreview) setPreviewImageUrl(mergedPreview);
+        return { ...prev, imageGallery: nextGallery };
+      });
+      toast.success(`Added ${uploadedUrls.length} image(s) to gallery.`);
+    } catch {
+      try {
+        const fallbackUrls = await Promise.all(validFiles.map((f) => readCompressedImageDataUrl(f)));
+        setProductForm((prev) => {
+          const currentGallery = prev.imageGallery || EMPTY_IMAGE_GALLERY();
+          const nextArr = [...new Set([...(currentGallery[galleryKey] || []), ...fallbackUrls])];
+          return { ...prev, imageGallery: { ...currentGallery, [galleryKey]: nextArr } };
+        });
+        toast.success(`Attached ${fallbackUrls.length} image(s) locally.`);
+      } catch {
+        toast.error("Failed to process selected image(s).");
+      }
+    } finally {
+      setUploadingImageCategory("");
+    }
+  };
+
+  const handleAddCategoryImageUrl = (galleryKey) => {
+    const raw = (customImageUrlInput[galleryKey] || "").trim();
+    if (!raw) return;
+    const urls = raw.split(",").map((s) => s.trim()).filter(Boolean);
+    if (!urls.length) return;
+    setProductForm((prev) => {
+      const currentGallery = prev.imageGallery || EMPTY_IMAGE_GALLERY();
+      const nextArr = [...new Set([...(currentGallery[galleryKey] || []), ...urls])];
+      return { ...prev, imageGallery: { ...currentGallery, [galleryKey]: nextArr } };
+    });
+    if (galleryKey === "mainImages" && !previewImageUrl) {
+      setPreviewImageUrl(urls[0]);
+    }
+    setCustomImageUrlInput((prev) => ({ ...prev, [galleryKey]: "" }));
+  };
+
+  const handleRemoveCategoryImage = (galleryKey, idx) => {
+    setProductForm((prev) => {
+      const currentGallery = prev.imageGallery || EMPTY_IMAGE_GALLERY();
+      const nextArr = (currentGallery[galleryKey] || []).filter((_, i) => i !== idx);
+      return { ...prev, imageGallery: { ...currentGallery, [galleryKey]: nextArr } };
+    });
+  };
+
+  const handlePromoteToPrimaryImage = (galleryKey, idx) => {
+    setProductForm((prev) => {
+      const currentGallery = prev.imageGallery || EMPTY_IMAGE_GALLERY();
+      const targetUrl = (currentGallery[galleryKey] || [])[idx];
+      if (!targetUrl) return prev;
+      const nextMain = [targetUrl, ...(currentGallery.mainImages || []).filter((u) => u !== targetUrl)];
+      const nextGallery = {
+        ...currentGallery,
+        mainImages: nextMain,
+      };
+      setPreviewImageUrl(targetUrl);
+      return { ...prev, imageGallery: nextGallery };
+    });
+    toast.success("Set as Primary Product Display Image");
+  };
+
   // Add / Edit Product Submit
   const handleSaveProduct = async (e) => {
     e.preventDefault();
     setProductSubmitting(true);
     try {
+      const gallery = productForm.imageGallery || EMPTY_IMAGE_GALLERY();
+      const extraFromText = productForm.images
+        ? productForm.images.split(",").map((s) => s.trim()).filter(Boolean)
+        : [];
+
+      const sanitizedGallery = {
+        mainImages: [...new Set((gallery.mainImages || []).filter(Boolean))],
+        brandImages: [...new Set((gallery.brandImages || []).filter(Boolean))],
+        packagingImages: [...new Set((gallery.packagingImages || []).filter(Boolean))],
+        additionalImages: [...new Set([...(gallery.additionalImages || []).filter(Boolean), ...extraFromText])],
+      };
+
+      const mergedImages = [
+        ...new Set([
+          ...sanitizedGallery.mainImages,
+          ...sanitizedGallery.brandImages,
+          ...sanitizedGallery.packagingImages,
+          ...sanitizedGallery.additionalImages,
+        ]),
+      ];
+
       const payload = {
         ...productForm,
-        images: productForm.images
-          ? productForm.images.split(",").map((s) => s.trim()).filter(Boolean)
-          : [],
+        imageGallery: sanitizedGallery,
+        images: mergedImages,
       };
 
       if (editingProductId) {
@@ -1045,8 +1511,80 @@ export default function DairyAdminStorePage() {
     }
   };
 
+  // Open Restock Modal for any Inventory Item
+  const handleOpenRestockModal = (prod) => {
+    setRestockModal({
+      isOpen: true,
+      product: prod,
+      addQuantity: 20,
+      batchNumber: prod.batchNumber || "",
+      expiryDate: prod.expiryDate ? new Date(prod.expiryDate).toISOString().slice(0, 10) : "",
+      costPrice: prod.costPrice || "",
+      price: prod.price || "",
+      supplierName: prod.supplierName || "",
+      loading: false,
+    });
+  };
+
+  // Submit Atomic Restock to Backend
+  const handleRestockSubmit = async (e) => {
+    e.preventDefault();
+    if (!restockModal.product) return;
+    const qty = Number(restockModal.addQuantity);
+    if (!qty || qty <= 0) {
+      return toast.warning("Please enter a valid positive quantity to add.");
+    }
+    setRestockModal((prev) => ({ ...prev, loading: true }));
+    try {
+      const res = await api.patch(`/store/admin/products/${restockModal.product._id}/restock`, {
+        addQuantity: qty,
+        batchNumber: restockModal.batchNumber,
+        expiryDate: restockModal.expiryDate || undefined,
+        costPrice: restockModal.costPrice,
+        price: restockModal.price,
+        supplierName: restockModal.supplierName,
+        markAvailable: true,
+      });
+      const updatedProd = res.data?.product;
+      toast.success(res.data?.message || `Restocked +${qty} units!`);
+      if (updatedProd && viewingProduct?._id === updatedProd._id) {
+        setViewingProduct(updatedProd);
+      }
+      setRestockModal((prev) => ({ ...prev, isOpen: false, loading: false }));
+      fetchAllStoreData();
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to restock item");
+      setRestockModal((prev) => ({ ...prev, loading: false }));
+    }
+  };
+
+  // Quick Toggle In-Stock / Out-of-Stock (Syncs Live to POS & Public Storefront)
+  const handleToggleProductAvailability = async (prod) => {
+    const nextAvailable = !prod.isAvailable;
+    try {
+      const res = await api.put(`/store/admin/products/${prod._id}`, {
+        isAvailable: nextAvailable,
+      });
+      const updated = res.data?.product;
+      if (updated) {
+        setProducts((prev) => prev.map((p) => (p._id === prod._id ? { ...p, ...updated } : p)));
+        if (viewingProduct?._id === prod._id) {
+          setViewingProduct((prev) => ({ ...prev, ...updated }));
+        }
+      }
+      toast.success(
+        nextAvailable
+          ? `'${prod.name}' marked Available / In Stock`
+          : `'${prod.name}' marked Out of Stock (Synced live)`
+      );
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to update availability");
+    }
+  };
+
   // Open Edit Product Modal
   const handleOpenEditProduct = (prod) => {
+    const normalizedGallery = normalizeGalleryFromProduct(prod);
     setEditingProductId(prod._id);
     setProductForm({
       name: prod.name,
@@ -1061,13 +1599,28 @@ export default function DairyAdminStorePage() {
       minSellingPrice: prod.minSellingPrice || 0,
       stockQuantity: prod.stockQuantity,
       minStockAlert: prod.minStockAlert,
-      unit: prod.unit,
+      unit: prod.unit || "piece",
       packageSize: prod.packageSize || "",
+      storageType: prod.storageType || "ambient",
+      storageTempRange: prod.storageTempRange || "Room Temp",
+      batchNumber: prod.batchNumber || "",
+      expiryDate: prod.expiryDate ? new Date(prod.expiryDate).toISOString().slice(0, 10) : "",
+      shelfLifeDays: prod.shelfLifeDays || 0,
+      hsnCode: prod.hsnCode || "",
+      gstRate: prod.gstRate ?? 5,
+      supplierName: prod.supplierName || "",
       description: prod.description || "",
-      images: prod.images ? prod.images.join(", ") : "",
-      isAvailable: prod.isAvailable,
+      images: "",
+      imageGallery: normalizedGallery,
+      isAvailable: prod.isAvailable !== false,
     });
-    setPreviewImageUrl(prod.images?.[0] || "");
+    setCustomImageUrlInput({
+      mainImages: "",
+      brandImages: "",
+      packagingImages: "",
+      additionalImages: "",
+    });
+    setPreviewImageUrl(normalizedGallery.mainImages[0] || prod.images?.[0] || "");
     setIsProductModalOpen(true);
   };
 
@@ -1351,62 +1904,125 @@ export default function DairyAdminStorePage() {
       ` }} />
 
       {/* ─── TOP PORTAL HEADER ─── */}
-      <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 py-3 flex items-center justify-between gap-4 shadow-xs">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 p-0.5 shrink-0 flex items-center justify-center shadow-xs">
-            <Store className="w-5 h-5 text-white" />
+      <header className="sticky top-0 z-30 w-full max-w-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 py-2.5 sm:py-3 shadow-xs">
+        <div className="flex items-center justify-between gap-2 sm:gap-3 min-w-0">
+          {/* Left: Store Brand & Title (truncates safely on narrow screens) */}
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 p-0.5 shrink-0 flex items-center justify-center shadow-xs">
+              <Store className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <h1 className="text-sm sm:text-lg font-extrabold text-slate-900 dark:text-white tracking-tight truncate">
+                  {profile?.storeName || "Milkify Store Hub"}
+                </h1>
+                <span className="hidden sm:inline-flex shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 whitespace-nowrap">
+                  Live Store
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 hidden md:block truncate">
+                Village: <strong className="text-slate-800 dark:text-slate-200">{profile?.village || "Main Village"}</strong> (Servicing {profile?.deliveryRadiusKm || 8} km radius)
+              </p>
+            </div>
           </div>
 
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">
-                {profile?.storeName || "Milkify Store Hub"}
-              </h1>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
-                Live Store
+          {/* Right: Compact Action Controls */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <SessionTimer />
+            <ThemeToggle />
+
+            {/* Admin Profile Header Pill */}
+            <button
+              type="button"
+              onClick={() => setActiveTab("profile")}
+              className={`flex items-center gap-1.5 sm:gap-2 p-1 lg:px-2.5 lg:py-1.5 rounded-xl border transition shrink-0 ${activeTab === "profile"
+                ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-emerald-500"
+                }`}
+              title="View & Edit Store Admin Profile"
+            >
+              <div className="w-6 h-6 rounded-lg overflow-hidden bg-emerald-700 flex items-center justify-center shrink-0 border border-white/20">
+                {adminProfileForm.profilePhoto || adminUser?.profilePhoto ? (
+                  <img
+                    src={adminProfileForm.profilePhoto || adminUser?.profilePhoto}
+                    alt={adminProfileForm.name || "Admin"}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <User className="w-3.5 h-3.5 text-white" />
+                )}
+              </div>
+              <span className="text-xs font-bold hidden lg:inline max-w-[110px] truncate">
+                {adminProfileForm.name || adminUser?.name || "Profile"}
               </span>
-            </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:block">
-              Village: <strong className="text-slate-800 dark:text-slate-200">{profile?.village || "Main Village"}</strong> (Servicing {profile?.deliveryRadiusKm || 8} km radius)
-            </p>
+            </button>
+
+            {/* Desktop/Tablet Links (md+ stays inline; mobile gets dedicated sub-row below so nothing overflows) */}
+            <Link
+              href="/dashboard"
+              className="hidden md:flex items-center gap-1.5 px-2.5 lg:px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 transition shadow-xs whitespace-nowrap shrink-0"
+              title="Switch back to Milk Collection Dashboard"
+            >
+              <ChevronLeft className="w-3.5 h-3.5 lg:hidden" />
+              <span>Dairy Dashboard</span>
+            </Link>
+
+            {profile?.slug && (
+              <a
+                href={`/store/${profile.slug}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hidden md:flex items-center gap-1.5 px-2.5 lg:px-3 py-1.5 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 text-xs font-bold rounded-xl border border-emerald-200 dark:border-emerald-800 transition shadow-xs whitespace-nowrap shrink-0"
+                title="Open public customer storefront in new tab"
+              >
+                <span>Milki Store</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
+
+            {/* Navbar Toggle Button (Top Right of Admin Store UI) */}
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== "undefined" && window.innerWidth < 768) {
+                  setIsMobileMenuOpen(!isMobileMenuOpen);
+                } else {
+                  setIsCollapsed(!isCollapsed);
+                }
+              }}
+              className={cn(
+                "p-1.5 sm:p-2 lg:px-2.5 lg:py-2 rounded-xl border transition shadow-xs flex items-center gap-1.5 shrink-0",
+                isMobileMenuOpen || isCollapsed
+                  ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800"
+                  : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-emerald-500"
+              )}
+              title={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              aria-label="Toggle Navigation"
+            >
+              {isMobileMenuOpen ? (
+                <X className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-600 dark:text-emerald-400" />
+              ) : isCollapsed ? (
+                <PanelLeftOpen className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-600 dark:text-emerald-400" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4 sm:w-5 sm:h-5" />
+              )}
+              <span className="text-xs font-bold hidden xl:inline">
+                {isMobileMenuOpen ? "Close" : isCollapsed ? "Expand" : "Collapse"}
+              </span>
+            </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-2.5">
-          <SessionTimer />
-          <ThemeToggle />
-
-          {/* Admin Profile Header Pill */}
-          <button
-            onClick={() => setActiveTab("profile")}
-            className={`flex items-center gap-2 p-1 sm:px-2.5 sm:py-1.5 rounded-xl border transition ${activeTab === "profile"
-              ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
-              : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-emerald-500"
-              }`}
-            title="View & Edit Store Admin Profile"
-          >
-            <div className="w-6 h-6 rounded-lg overflow-hidden bg-emerald-700 flex items-center justify-center shrink-0 border border-white/20">
-              {adminProfileForm.profilePhoto || adminUser?.profilePhoto ? (
-                <img
-                  src={adminProfileForm.profilePhoto || adminUser?.profilePhoto}
-                  alt={adminProfileForm.name || "Admin"}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <User className="w-3.5 h-3.5 text-white" />
-              )}
-            </div>
-            <span className="text-xs font-bold hidden sm:inline">
-              {adminProfileForm.name || adminUser?.name || "Profile"}
-            </span>
-          </button>
-
+        {/* Mobile Quick Links Bar (< md): keeps Dairy Dashboard & Milki Store easily accessible without horizontal overflow */}
+        <div className="flex md:hidden items-center gap-2 mt-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
           <Link
             href="/dashboard"
-            className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 transition shadow-xs"
+            className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 transition shadow-xs truncate"
             title="Switch back to Milk Collection Dashboard"
           >
-            <span>Dairy Dashboard</span>
+            <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Dairy Dashboard</span>
           </Link>
 
           {profile?.slug && (
@@ -1414,44 +2030,13 @@ export default function DairyAdminStorePage() {
               href={`/store/${profile.slug}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 text-xs font-bold rounded-xl border border-emerald-200 dark:border-emerald-800 transition shadow-xs"
+              className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 text-xs font-bold rounded-xl border border-emerald-200 dark:border-emerald-800 transition shadow-xs truncate"
               title="Open public customer storefront in new tab"
             >
-              <span>Milki Store</span>
-              <ExternalLink className="w-3.5 h-3.5" />
+              <span className="truncate">Milki Store</span>
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
             </a>
           )}
-
-          {/* Navbar Toggle Button (Top Right of Admin Store UI) */}
-          <button
-            type="button"
-            onClick={() => {
-              if (typeof window !== "undefined" && window.innerWidth < 768) {
-                setIsMobileMenuOpen(!isMobileMenuOpen);
-              } else {
-                setIsCollapsed(!isCollapsed);
-              }
-            }}
-            className={cn(
-              "p-2 sm:px-2.5 sm:py-2 rounded-xl border transition shadow-xs flex items-center gap-1.5 shrink-0",
-              isMobileMenuOpen || isCollapsed
-                ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800"
-                : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-emerald-500"
-            )}
-            title={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-            aria-label="Toggle Navigation"
-          >
-            {isMobileMenuOpen ? (
-              <X className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-            ) : isCollapsed ? (
-              <PanelLeftOpen className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-            ) : (
-              <PanelLeftClose className="w-5 h-5" />
-            )}
-            <span className="text-xs font-bold hidden xl:inline">
-              {isMobileMenuOpen ? "Close" : isCollapsed ? "Expand" : "Collapse"}
-            </span>
-          </button>
         </div>
       </header>
 
@@ -1686,8 +2271,8 @@ export default function DairyAdminStorePage() {
                       type="button"
                       onClick={() => handleApplyDatePreset("today")}
                       className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${analyticsPreset === "today"
-                          ? "bg-emerald-600 text-white shadow-xs"
-                          : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                        ? "bg-emerald-600 text-white shadow-xs"
+                        : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
                         }`}
                     >
                       Today
@@ -1696,8 +2281,8 @@ export default function DairyAdminStorePage() {
                       type="button"
                       onClick={() => handleApplyDatePreset("yesterday")}
                       className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${analyticsPreset === "yesterday"
-                          ? "bg-emerald-600 text-white shadow-xs"
-                          : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                        ? "bg-emerald-600 text-white shadow-xs"
+                        : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
                         }`}
                     >
                       Yesterday
@@ -1706,8 +2291,8 @@ export default function DairyAdminStorePage() {
                       type="button"
                       onClick={() => handleApplyDatePreset("last7days")}
                       className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${analyticsPreset === "last7days"
-                          ? "bg-emerald-600 text-white shadow-xs"
-                          : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                        ? "bg-emerald-600 text-white shadow-xs"
+                        : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
                         }`}
                     >
                       Last 7 Days
@@ -1716,8 +2301,8 @@ export default function DairyAdminStorePage() {
                       type="button"
                       onClick={() => handleApplyDatePreset("thisMonth")}
                       className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${analyticsPreset === "thisMonth"
-                          ? "bg-emerald-600 text-white shadow-xs"
-                          : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                        ? "bg-emerald-600 text-white shadow-xs"
+                        : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
                         }`}
                     >
                       This Month
@@ -1874,7 +2459,7 @@ export default function DairyAdminStorePage() {
                     {analytics?.categoryBreakdown?.map((cat) => (
                       <div key={cat._id} className="p-3 bg-slate-50 dark:bg-slate-950/70 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
                         <div className="flex justify-between font-bold text-slate-800 dark:text-slate-200 capitalize">
-                          <span>{cat._id === "farming" ? "🌾 Cattle Feed" : cat._id === "dairy" ? "🥛 Dairy Products" : "🛒 Kirana"}</span>
+                          <span>{`${getCategoryMeta(cat._id).emoji} ${getCategoryMeta(cat._id).label}`}</span>
                           <span className="text-emerald-600 dark:text-emerald-400">₹{cat.totalAmount}</span>
                         </div>
                         <span className="text-[10px] text-slate-500 mt-0.5 block">{cat.totalUnits} items transacted</span>
@@ -1906,148 +2491,445 @@ export default function DairyAdminStorePage() {
             <div className="relative">
               {/* Product Catalog & Search Area (Adjusts smoothly when right drawer opens on desktop) */}
               <div className={`space-y-4 transition-all duration-300 ease-in-out ${isPosCartOpen ? "lg:pr-[436px]" : ""}`}>
-                {/* Search Bar + Cart Drawer Toggle Button */}
-                <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
-                  <div className="relative flex-1">
-                    <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="text"
-                      placeholder="Type item name or scan barcode..."
-                      value={posSearchTerm}
-                      onChange={(e) => setPosSearchTerm(e.target.value)}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl pl-9 pr-9 py-2.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-xs"
-                    />
-                    {posSearchTerm && (
-                      <button
-                        type="button"
-                        onClick={() => setPosSearchTerm("")}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-white"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    )}
+                {/* Search Bar with Rotating Search Hints + Cart Drawer Toggle Button */}
+                <div className="space-y-2.5">
+                  <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
+                    <div className="relative flex-1">
+                      <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-emerald-600 dark:text-emerald-400" />
+                      <input
+                        type="text"
+                        placeholder={POS_SEARCH_IDEAS[posSearchHintIndex]?.placeholder || "Search item, SKU, or brand..."}
+                        value={posSearchTerm}
+                        onChange={(e) => setPosSearchTerm(e.target.value)}
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl pl-10 pr-9 py-3 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-xs transition-all"
+                      />
+                      {posSearchTerm && (
+                        <button
+                          type="button"
+                          onClick={() => setPosSearchTerm("")}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-white"
+                          aria-label="Clear search"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      )}
 
-                    {/* Auto-suggest Dropdown */}
-                    {posSearchResults.length > 0 && (
-                      <div className="absolute top-full left-0 right-0 z-30 mt-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
-                        {posSearchResults.map((prod) => (
-                          <div
-                            key={prod._id}
-                            onClick={() => handleAddToPosCart(prod)}
-                            className="p-2.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800/80 cursor-pointer transition text-xs"
-                          >
-                            <div className="flex items-center gap-2.5">
-                              <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center overflow-hidden">
-                                {prod.images?.[0] ? (
-                                  <Image src={prod.images[0]} alt={prod.name} width={32} height={32} className="w-full h-full object-cover" />
-                                ) : (
-                                  <Package className="w-4 h-4 text-slate-400" />
-                                )}
+                      {/* Auto-suggest Dropdown */}
+                      {posSearchResults.length > 0 && (
+                        <div className="absolute top-full left-0 right-0 z-30 mt-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
+                          {posSearchResults.map((prod) => {
+                            const isOut = prod.isAvailable === false || prod.stockQuantity < 1;
+                            return (
+                              <div
+                                key={prod._id}
+                                onClick={() => !isOut && handleAddToPosCart(prod)}
+                                className={`p-3 flex items-center justify-between transition text-xs ${isOut
+                                    ? "opacity-60 cursor-not-allowed bg-slate-50/50 dark:bg-slate-950/50"
+                                    : "hover:bg-slate-50 dark:hover:bg-slate-800/80 cursor-pointer"
+                                  }`}
+                              >
+                                <div className="flex items-center gap-2.5">
+                                  <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center overflow-hidden shrink-0">
+                                    {prod.images?.[0] ? (
+                                      <Image src={prod.images[0]} alt={prod.name} width={36} height={36} className="w-full h-full object-cover" />
+                                    ) : (
+                                      <span className="text-base">{getCategoryMeta(prod.category).emoji}</span>
+                                    )}
+                                  </div>
+                                  <div>
+                                    <p className="font-bold text-slate-900 dark:text-white">{prod.name}</p>
+                                    <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                                      SKU: {prod.sku} •{" "}
+                                      {isOut ? (
+                                        <span className="text-rose-600 font-bold">Out of Stock</span>
+                                      ) : (
+                                        `Stock: ${prod.stockQuantity} ${prod.unit}`
+                                      )}
+                                    </span>
+                                  </div>
+                                </div>
+                                <span className="font-extrabold text-emerald-600 dark:text-emerald-400 text-sm">₹{prod.price}</span>
                               </div>
-                              <div>
-                                <p className="font-bold text-slate-900 dark:text-white">{prod.name}</p>
-                                <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                                  SKU: {prod.sku} • Stock: {prod.stockQuantity} {prod.unit}
-                                </span>
-                              </div>
-                            </div>
-                            <span className="font-extrabold text-emerald-600 dark:text-emerald-400 text-sm">₹{prod.price}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
 
-                  {/* Open / Close Right Cart Trigger */}
-                  <button
-                    type="button"
-                    onClick={() => setIsPosCartOpen((prev) => !prev)}
-                    aria-expanded={isPosCartOpen}
-                    className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-extrabold border transition shadow-xs shrink-0 active:scale-95 ${isPosCartOpen
+                    {/* Open / Close Right Cart Trigger */}
+                    <button
+                      type="button"
+                      onClick={() => setIsPosCartOpen((prev) => !prev)}
+                      aria-expanded={isPosCartOpen}
+                      className={`inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl text-xs font-extrabold border transition shadow-xs shrink-0 active:scale-95 ${isPosCartOpen
                         ? "bg-slate-900 dark:bg-slate-800 text-white border-slate-900 dark:border-slate-700"
                         : posCart.length > 0
                           ? "bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-600 shadow-emerald-600/20"
                           : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:border-emerald-500/50"
-                      }`}
-                  >
-                    <ShoppingCart className="w-4 h-4" />
-                    <span>{isPosCartOpen ? "Hide Cart" : "Open POS Cart"}</span>
-                    <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-black/15 dark:bg-white/15 font-black tabular-nums">
-                      {posCart.reduce((acc, it) => acc + it.quantity, 0)}
-                    </span>
-                    {posCart.length > 0 && (
-                      <span className="font-black tabular-nums">• ₹{posGrandTotal}</span>
-                    )}
-                  </button>
-                </div>
-
-                {/* Category Pills */}
-                <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-1 sm:pb-0">
-                  {[
-                    { id: "all", label: "All Items" },
-                    { id: "dairy", label: "🥛 Dairy" },
-                    { id: "farming", label: "🌾 Feed" },
-                    { id: "kirana", label: "🛒 Kirana" },
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setPosCategory(tab.id)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition ${posCategory === tab.id
-                        ? "bg-emerald-600 text-white shadow-xs"
-                        : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-800"
                         }`}
                     >
-                      {tab.label}
+                      <ShoppingCart className="w-4 h-4" />
+                      <span>{isPosCartOpen ? "Hide Cart" : "Open POS Cart"}</span>
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-black/15 dark:bg-white/15 font-black tabular-nums">
+                        {posCart.reduce((acc, it) => acc + it.quantity, 0)}
+                      </span>
+                      {posCart.length > 0 && (
+                        <span className="font-black tabular-nums">• ₹{posGrandTotal}</span>
+                      )}
                     </button>
-                  ))}
+                  </div>
+
+                  {/* Interactive Search Suggestion Idea Chips */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0 flex items-center gap-1">
+                      <Sparkles className="w-3 h-3 text-amber-500" /> Ideas:
+                    </span>
+                    {POS_SEARCH_IDEAS.map((idea, idx) => {
+                      const isHintActive = !posSearchTerm && idx === posSearchHintIndex;
+                      const isSelected = posSearchTerm.toLowerCase() === idea.query.toLowerCase();
+                      return (
+                        <button
+                          key={idea.chip}
+                          type="button"
+                          onClick={() => setPosSearchTerm(isSelected ? "" : idea.query)}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap border transition active:scale-95 ${isSelected
+                              ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
+                              : isHintActive
+                                ? "bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-700 shadow-xs"
+                                : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-emerald-500/40"
+                            }`}
+                        >
+                          {idea.chip}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                {/* Visual Product Grid with Images for 1-Click Addition */}
-                <div
-                  className={`grid gap-3 max-h-[650px] overflow-y-auto pr-1 ${isPosCartOpen
-                      ? "grid-cols-2 sm:grid-cols-3 md:grid-cols-3 xl:grid-cols-4"
-                      : "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
-                    }`}
-                >
-                  {posDisplayedProducts.map((prod) => {
-                    const inCartItem = posCart.find((i) => i.productId === prod._id);
-                    return (
-                      <div
-                        key={prod._id}
-                        onClick={() => handleAddToPosCart(prod)}
-                        className={`bg-white dark:bg-slate-900/90 border rounded-2xl p-2.5 flex flex-col justify-between cursor-pointer transition shadow-xs hover:shadow-md active:scale-95 group relative ${inCartItem
-                            ? "border-emerald-500 ring-1 ring-emerald-500/30"
-                            : "border-slate-200 dark:border-slate-800 hover:border-emerald-500/50"
-                          }`}
-                      >
-                        <div className="relative aspect-square w-full rounded-xl bg-slate-100 dark:bg-slate-800/40 overflow-hidden mb-2">
-                          {prod.images?.[0] ? (
-                            <Image src={prod.images[0]} alt={prod.name} width={150} height={150} className="w-full h-full object-cover group-hover:scale-105 transition duration-200" />
-                          ) : (
-                            <div className="flex items-center justify-center h-full text-slate-400 dark:text-slate-600">
-                              <Package className="w-8 h-8" />
-                            </div>
-                          )}
-                          {inCartItem && (
-                            <span className="absolute top-1.5 left-1.5 text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-600 text-white shadow-sm">
-                              {inCartItem.quantity} in cart
+                {/* Sticky Realtime Category Bar While Scrolling POS Items */}
+                <div className="sticky top-[102px] md:top-[64px] z-20 -mx-1 px-2 py-2.5 bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur-md border-y border-slate-200/80 dark:border-slate-800/80 rounded-xl shadow-xs space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-[11px] px-1">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-bold text-slate-500 dark:text-slate-400">Category:</span>
+                      {posCategory === "all" && !posSearchTerm.trim() ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-extrabold border border-emerald-500/25 truncate">
+                          <span>{getCategoryMeta(posActiveScrollCategory).emoji}</span>
+                          <span>Viewing: {getCategoryMeta(posActiveScrollCategory).label}</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold">
+                          {posSearchTerm.trim() ? `Filtered by "${posSearchTerm}"` : getCategoryMeta(posCategory).label}
+                        </span>
+                      )}
+                    </div>
+                    {mostOrderedCategory && (
+                      <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-extrabold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-full border border-amber-200 dark:border-amber-800 shrink-0">
+                        <Flame className="w-3 h-3 text-amber-500" />
+                        Most Ordered: {getCategoryMeta(mostOrderedCategory).emoji} {getCategoryMeta(mostOrderedCategory).shortLabel}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setPosCategory("all")}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition flex items-center gap-1.5 shrink-0 ${posCategory === "all"
+                          ? "bg-emerald-600 text-white shadow-xs"
+                          : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-800"
+                        }`}
+                    >
+                      <span>All Items</span>
+                      <span className="text-[10px] opacity-80 tabular-nums">({products.length})</span>
+                    </button>
+
+                    {STORE_CATEGORY_LIST.map((tab) => {
+                      const catCount = products.filter((p) => p.category === tab.id).length;
+                      if (catCount === 0) return null;
+                      const isActive = posCategory === tab.id || (posCategory === "all" && !posSearchTerm.trim() && posActiveScrollCategory === tab.id);
+                      const isMostOrdered = mostOrderedCategory === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => {
+                            if (posCategory === "all" && !posSearchTerm.trim() && posSectionRefs.current[tab.id]) {
+                              setPosActiveScrollCategory(tab.id);
+                              posSectionRefs.current[tab.id].scrollIntoView({ behavior: "smooth", block: "start" });
+                            } else {
+                              setPosCategory(tab.id);
+                            }
+                          }}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition flex items-center gap-1.5 shrink-0 ${isActive
+                              ? "bg-emerald-600 text-white shadow-xs"
+                              : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-800"
+                            }`}
+                        >
+                          <span>{tab.emoji} {tab.shortLabel}</span>
+                          {isMostOrdered && (
+                            <span className={`text-[9px] font-black px-1 py-0.2 rounded ${isActive ? "bg-amber-400 text-slate-900" : "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300"}`}>
+                              🔥 Top
                             </span>
                           )}
-                          <span className="absolute bottom-1 right-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-white/90 dark:bg-slate-950/80 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800">
-                            {prod.stockQuantity} left
-                          </span>
-                        </div>
-                        <div>
-                          <h4 className="font-bold text-xs text-slate-900 dark:text-white line-clamp-1">{prod.name}</h4>
-                          <div className="flex justify-between items-baseline mt-1">
-                            <span className="text-xs font-black text-emerald-600 dark:text-emerald-400">₹{prod.price}</span>
-                            <span className="text-[10px] text-slate-500 dark:text-slate-400">{prod.packageSize || prod.unit}</span>
+                          <span className="text-[10px] opacity-75 tabular-nums">({catCount})</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Grouped & Interactive Bigger POS Product Cards */}
+                <div className="space-y-6 pb-8">
+                  {posDisplayedProducts.length === 0 ? (
+                    <div className="py-16 text-center bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
+                      <Package className="w-10 h-10 text-slate-300 dark:text-slate-700 mx-auto mb-2" />
+                      <p className="text-sm font-bold text-slate-600 dark:text-slate-300">No items match your search/category</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPosSearchTerm("");
+                          setPosCategory("all");
+                        }}
+                        className="mt-2 text-xs font-bold text-emerald-600 hover:underline"
+                      >
+                        Reset Filters
+                      </button>
+                    </div>
+                  ) : (
+                    (posCategory === "all" && !posSearchTerm.trim()
+                      ? STORE_CATEGORY_LIST.map((cat) => ({
+                        ...cat,
+                        items: posDisplayedProducts.filter((p) => p.category === cat.id),
+                      })).filter((g) => g.items.length > 0)
+                      : [
+                        {
+                          ...getCategoryMeta(posCategory === "all" ? "dairy" : posCategory),
+                          id: posCategory === "all" ? "filtered" : posCategory,
+                          label: posSearchTerm.trim()
+                            ? `Search Results for "${posSearchTerm}"`
+                            : getCategoryMeta(posCategory).label,
+                          emoji: posSearchTerm.trim() ? "🔍" : getCategoryMeta(posCategory).emoji,
+                          items: posDisplayedProducts,
+                        },
+                      ]
+                    ).map((group) => (
+                      <section
+                        key={group.id}
+                        data-pos-cat={group.id}
+                        ref={(el) => {
+                          if (posCategory === "all" && !posSearchTerm.trim()) {
+                            posSectionRefs.current[group.id] = el;
+                          }
+                        }}
+                        className="space-y-3 scroll-mt-40"
+                      >
+                        <div className="flex items-center justify-between border-b border-slate-200/80 dark:border-slate-800 pb-2">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xl">{group.emoji}</span>
+                            <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white tracking-tight">
+                              {group.label}
+                            </h3>
+                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">
+                              {group.items.length} items
+                            </span>
+                            {mostOrderedCategory === group.id && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500 text-white shadow-xs">
+                                <Flame className="w-3 h-3" /> Most Ordered Category
+                              </span>
+                            )}
                           </div>
+                          {posCategory !== "all" && (
+                            <button
+                              type="button"
+                              onClick={() => setPosCategory("all")}
+                              className="text-xs font-bold text-emerald-600 hover:underline"
+                            >
+                              Show All Categories
+                            </button>
+                          )}
                         </div>
-                      </div>
-                    );
-                  })}
+
+                        <div
+                          className={`grid gap-3.5 sm:gap-4 ${isPosCartOpen
+                              ? "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3"
+                              : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+                            }`}
+                        >
+                          {group.items.map((prod) => {
+                            const inCartItem = posCart.find((i) => i.productId === prod._id);
+                            const isOutOfStock = prod.isAvailable === false || prod.stockQuantity < 1;
+                            const isLowStock = !isOutOfStock && prod.stockQuantity <= (prod.minStockAlert ?? 5);
+                            const catMeta = getCategoryMeta(prod.category);
+                            const isTopCategory = prod.category === mostOrderedCategory;
+                            const hasDiscount = prod.mrp > prod.price;
+                            const discountPct = hasDiscount
+                              ? Math.round(((prod.mrp - prod.price) / prod.mrp) * 100)
+                              : 0;
+
+                            return (
+                              <div
+                                key={prod._id}
+                                className={`bg-white dark:bg-slate-900/95 border rounded-2xl p-3.5 flex flex-col justify-between transition-all shadow-xs hover:shadow-md group relative ${isOutOfStock
+                                    ? "border-rose-200 dark:border-rose-900/50 opacity-85"
+                                    : inCartItem
+                                      ? "border-emerald-500 ring-2 ring-emerald-500/25"
+                                      : "border-slate-200 dark:border-slate-800 hover:border-emerald-500/50"
+                                  }`}
+                              >
+                                {/* Top Bigger Visual Box */}
+                                <div>
+                                  <div className="relative h-36 sm:h-40 w-full rounded-xl bg-gradient-to-br from-slate-50 to-slate-100/90 dark:from-slate-800/60 dark:to-slate-950 overflow-hidden mb-3 flex items-center justify-center">
+                                    {prod.images?.[0] ? (
+                                      <img
+                                        src={prod.imageGallery?.mainImages?.[0] || prod.images[0]}
+                                        alt={prod.name}
+                                        className={`w-full h-full object-cover transition duration-300 ${isOutOfStock ? "grayscale opacity-50" : "group-hover:scale-105"
+                                          }`}
+                                      />
+                                    ) : (
+                                      <span className={`text-5xl transition-transform duration-200 ${isOutOfStock ? "grayscale opacity-40" : "group-hover:scale-110"}`}>
+                                        {catMeta.emoji}
+                                      </span>
+                                    )}
+
+                                    {/* Out of Stock Overlay Ribbon */}
+                                    {isOutOfStock && (
+                                      <div className="absolute inset-0 bg-slate-950/50 backdrop-blur-[1px] flex items-center justify-center">
+                                        <span className="px-3 py-1 rounded-full bg-rose-600 text-white text-[11px] font-black uppercase tracking-wider shadow-lg">
+                                          Out of Stock
+                                        </span>
+                                      </div>
+                                    )}
+
+                                    {/* Top-Left Labels: Most Ordered Category / Discount */}
+                                    <div className="absolute top-2 left-2 flex flex-col gap-1 items-start">
+                                      {isTopCategory && (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[9px] font-black uppercase bg-amber-500 text-white shadow-sm">
+                                          <Flame className="w-2.5 h-2.5" /> Most Ordered
+                                        </span>
+                                      )}
+                                      {hasDiscount && (
+                                        <span className="px-1.5 py-0.5 rounded-md text-[9px] font-black bg-rose-600 text-white shadow-xs">
+                                          {discountPct}% OFF
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    {/* Top-Right: Cold Storage Indicator */}
+                                    {(prod.storageType === "chilled" || prod.storageType === "frozen") && (
+                                      <span
+                                        className={`absolute top-2 right-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[9px] font-bold shadow-xs ${prod.storageType === "frozen"
+                                            ? "bg-indigo-600 text-white"
+                                            : "bg-sky-500 text-white"
+                                          }`}
+                                        title={prod.storageTempRange || prod.storageType}
+                                      >
+                                        <Snowflake className="w-2.5 h-2.5" />
+                                        {prod.storageType === "frozen" ? "Frozen" : "Chilled"}
+                                      </span>
+                                    )}
+
+                                    {/* Bottom-Right Active Stock State Pill */}
+                                    <span
+                                      className={`absolute bottom-2 right-2 text-[10px] font-extrabold px-2 py-0.5 rounded-lg border shadow-xs inline-flex items-center gap-1 ${isOutOfStock
+                                          ? "bg-rose-600 text-white border-rose-500"
+                                          : isLowStock
+                                            ? "bg-amber-500 text-white border-amber-400"
+                                            : "bg-emerald-600/95 text-white border-emerald-500"
+                                        }`}
+                                    >
+                                      <span className={`w-1.5 h-1.5 rounded-full ${isOutOfStock ? "bg-rose-200" : isLowStock ? "bg-amber-100 animate-ping" : "bg-emerald-200"}`} />
+                                      {isOutOfStock
+                                        ? "Out of Stock"
+                                        : isLowStock
+                                          ? `Low Stock · ${prod.stockQuantity} left`
+                                          : `In Stock · ${prod.stockQuantity} ${prod.unit}`}
+                                    </span>
+                                  </div>
+
+                                  {/* Item Category Label & Meta */}
+                                  <div className="flex items-center justify-between gap-1.5 mb-1">
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                                      <span>{catMeta.emoji}</span>
+                                      <span>{catMeta.shortLabel}</span>
+                                    </span>
+                                    {prod.brand && (
+                                      <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 truncate">
+                                        {prod.brand}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <h4 className="font-extrabold text-sm text-slate-900 dark:text-white line-clamp-2 leading-snug min-h-[38px]">
+                                    {prod.name}
+                                  </h4>
+
+                                  <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                                    <span className="font-medium">{prod.packageSize || `1 ${prod.unit}`}</span>
+                                    <span className="font-mono text-[10px] opacity-80">{prod.sku}</span>
+                                  </div>
+                                </div>
+
+                                {/* Footer: Price + Interactive Plus/Minus Stepper */}
+                                <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                                  <div>
+                                    <div className="flex items-baseline gap-1.5">
+                                      <span className="text-base font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
+                                        ₹{prod.price}
+                                      </span>
+                                      {hasDiscount && (
+                                        <span className="text-[11px] text-slate-400 line-through tabular-nums">
+                                          ₹{prod.mrp}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <span className="text-[10px] text-slate-400">per {prod.unit}</span>
+                                  </div>
+
+                                  {isOutOfStock ? (
+                                    <span className="px-3 py-1.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 text-[11px] font-extrabold">
+                                      Out of Stock
+                                    </span>
+                                  ) : inCartItem ? (
+                                    <div className="flex items-center bg-emerald-600 rounded-xl overflow-hidden shadow-sm">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleUpdatePosQuantity(prod._id, -1)}
+                                        aria-label={`Remove one ${prod.name}`}
+                                        className="px-2.5 py-2 text-white hover:bg-emerald-700 transition active:scale-95"
+                                      >
+                                        <Minus className="w-3.5 h-3.5" />
+                                      </button>
+                                      <span className="px-2.5 text-xs font-black text-white tabular-nums">
+                                        {inCartItem.quantity}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleUpdatePosQuantity(prod._id, 1)}
+                                        aria-label={`Add one more ${prod.name}`}
+                                        className="px-2.5 py-2 text-white hover:bg-emerald-700 transition active:scale-95"
+                                      >
+                                        <Plus className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleAddToPosCart(prod)}
+                                      className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-sm transition active:scale-95"
+                                    >
+                                      <Plus className="w-3.5 h-3.5" />
+                                      <span>Add</span>
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    ))
+                  )}
                 </div>
               </div>
 
@@ -2541,9 +3423,8 @@ export default function DairyAdminStorePage() {
                                     type="button"
                                     disabled={posPromoValidating}
                                     onClick={() => handleApplyPosCoupon(c.code)}
-                                    className={`w-full text-left p-2.5 flex items-center justify-between gap-2 transition hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30 ${
-                                      isApplied ? "bg-emerald-50/90 dark:bg-emerald-950/40" : ""
-                                    }`}
+                                    className={`w-full text-left p-2.5 flex items-center justify-between gap-2 transition hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30 ${isApplied ? "bg-emerald-50/90 dark:bg-emerald-950/40" : ""
+                                      }`}
                                   >
                                     <div className="min-w-0">
                                       <div className="flex items-center gap-1.5 flex-wrap">
@@ -2648,10 +3529,10 @@ export default function DairyAdminStorePage() {
                       (posPaymentMethod === "farmer_milk_bill" && (!posFarmerData || !posMilkAdjustmentFeasible))
                     }
                     className={`w-full text-white font-bold py-2.5 rounded-xl transition shadow-md ${posPaymentMethod === "farmer_milk_bill"
-                        ? posFarmerData && posMilkAdjustmentFeasible
-                          ? "bg-purple-600 hover:bg-purple-500 shadow-purple-600/20"
-                          : "bg-slate-400 dark:bg-slate-700 cursor-not-allowed opacity-70"
-                        : "bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/20"
+                      ? posFarmerData && posMilkAdjustmentFeasible
+                        ? "bg-purple-600 hover:bg-purple-500 shadow-purple-600/20"
+                        : "bg-slate-400 dark:bg-slate-700 cursor-not-allowed opacity-70"
+                      : "bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/20"
                       }`}
                   >
                     {posSubmitting ? (
@@ -2698,170 +3579,817 @@ export default function DairyAdminStorePage() {
                 <div>
                   <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
                     <Package className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                    Inventory Management
+                    Inventory &amp; Cold Store Management
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Manage Dairy, Cattle Feed, and Kirana items with images and real-time stock levels
+                    Live stock monitoring across all items — click any card to inspect gallery, cold-chain specs, restock, or edit
                   </p>
                 </div>
 
-                <Button
-                  onClick={() => {
-                    setEditingProductId(null);
-                    setProductForm({
-                      name: "",
-                      category: "dairy",
-                      subCategory: "",
-                      brand: "",
-                      sku: `SKU-${Date.now().toString().slice(-6)}`,
-                      barcode: "",
-                      price: 50,
-                      mrp: 55,
-                      stockQuantity: 20,
-                      minStockAlert: 5,
-                      unit: "piece",
-                      packageSize: "1 unit",
-                      description: "",
-                      images: "",
-                      isAvailable: true,
-                    });
-                    setPreviewImageUrl("");
-                    setIsProductModalOpen(true);
-                  }}
-                  className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-600/20 self-start sm:self-auto"
-                >
-                  <Plus className="w-4 h-4 mr-1.5" />
-                  Add New Product
-                </Button>
-              </div>
-
-              {/* Filters */}
-              <div className="flex flex-col sm:flex-row gap-3">
-                <div className="relative flex-1">
-                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    placeholder="Search inventory by title, SKU, brand..."
-                    value={productSearch}
-                    onChange={(e) => setProductSearch(e.target.value)}
-                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl pl-9 pr-3 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  {["all", "dairy", "farming", "kirana"].map((c) => (
+                <div className="flex items-center gap-2 self-start sm:self-auto">
+                  {/* Cards / Table View Toggle */}
+                  <div className="inline-flex items-center bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-0.5">
                     <button
-                      key={c}
-                      onClick={() => setProductCategoryFilter(c)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold capitalize transition ${productCategoryFilter === c
-                        ? "bg-emerald-600 text-white shadow-xs"
-                        : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-800"
-                        }`}
+                      type="button"
+                      onClick={() => setInventoryViewMode("cards")}
+                      className={cn(
+                        "px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 transition",
+                        inventoryViewMode === "cards"
+                          ? "bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 shadow-xs"
+                          : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                      )}
                     >
-                      {c === "farming" ? "Cattle Feed" : c}
+                      <LayoutGrid className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Cards</span>
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      onClick={() => setInventoryViewMode("table")}
+                      className={cn(
+                        "px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 transition",
+                        inventoryViewMode === "table"
+                          ? "bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 shadow-xs"
+                          : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                      )}
+                    >
+                      <List className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Table</span>
+                    </button>
+                  </div>
+
+                  <Button
+                    onClick={() => {
+                      setEditingProductId(null);
+                      setProductForm({
+                        name: "",
+                        category: "dairy",
+                        subCategory: "Fresh Liquid Milk",
+                        brand: "",
+                        sku: `SKU-${Date.now().toString().slice(-6)}`,
+                        barcode: "",
+                        price: 50,
+                        mrp: 55,
+                        costPrice: 38,
+                        minSellingPrice: 44,
+                        stockQuantity: 20,
+                        minStockAlert: 5,
+                        unit: "piece",
+                        packageSize: "1 unit",
+                        storageType: "chilled",
+                        storageTempRange: "2°C to 4°C",
+                        batchNumber: `BT-${Date.now().toString().slice(-4)}`,
+                        expiryDate: "",
+                        shelfLifeDays: 7,
+                        hsnCode: "",
+                        gstRate: 5,
+                        supplierName: "",
+                        description: "",
+                        images: "",
+                        imageGallery: EMPTY_IMAGE_GALLERY(),
+                        isAvailable: true,
+                      });
+                      setCustomImageUrlInput({
+                        mainImages: "",
+                        brandImages: "",
+                        packagingImages: "",
+                        additionalImages: "",
+                      });
+                      setPreviewImageUrl("");
+                      setIsProductModalOpen(true);
+                    }}
+                    className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-600/20"
+                  >
+                    <Plus className="w-4 h-4 mr-1.5" />
+                    Add New Product
+                  </Button>
                 </div>
               </div>
 
-              {/* Products Table with Images */}
-              <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 dark:bg-slate-950/70 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[11px] border-b border-slate-200 dark:border-slate-800">
-                      <tr>
-                        <th className="px-4 py-3">Photo</th>
-                        <th className="px-4 py-3">Product Name &amp; SKU</th>
-                        <th className="px-4 py-3">Category</th>
-                        <th className="px-4 py-3">Price / MRP</th>
-                        <th className="px-4 py-3">Stock Quantity</th>
-                        <th className="px-4 py-3 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-slate-600 dark:text-slate-300">
+              {/* ─── ATTRACTIVE INVENTORY HEALTH SUMMARY STRIP (OUT OF STOCK / LOW STOCK MARGIN / IN STOCK) ─── */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {/* Out of Stock Action Card */}
+                <button
+                  type="button"
+                  onClick={() => setProductStockFilter(productStockFilter === "out" ? "all" : "out")}
+                  className={cn(
+                    "text-left rounded-2xl p-3.5 border transition-all relative overflow-hidden group",
+                    productStockFilter === "out"
+                      ? "bg-rose-600 text-white border-rose-500 shadow-lg shadow-rose-600/25 ring-2 ring-rose-400/50"
+                      : inventoryStockSummary.outOfStockItems.length > 0
+                        ? "bg-rose-50/90 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800/80 hover:border-rose-500 shadow-xs"
+                        : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 opacity-80"
+                  )}
+                >
+                  <div className="flex items-center justify-between">
+                    <span
+                      className={cn(
+                        "text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5",
+                        productStockFilter === "out" ? "text-rose-100" : "text-rose-700 dark:text-rose-400"
+                      )}
+                    >
+                      <span className={cn("w-2 h-2 rounded-full", inventoryStockSummary.outOfStockItems.length > 0 ? "bg-rose-500 animate-ping" : "bg-slate-400")} />
+                      Out of Stock
+                    </span>
+                    <span
+                      className={cn(
+                        "text-[10px] font-bold px-2 py-0.5 rounded-full",
+                        productStockFilter === "out" ? "bg-white/20 text-white" : "bg-rose-100 dark:bg-rose-900/50 text-rose-700 dark:text-rose-300"
+                      )}
+                    >
+                      {productStockFilter === "out" ? "Filtering" : "Click to Filter"}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between mt-1.5">
+                    <span className={cn("text-2xl font-black tabular-nums", productStockFilter === "out" ? "text-white" : "text-rose-700 dark:text-rose-300")}>
+                      {inventoryStockSummary.outOfStockItems.length}
+                    </span>
+                    <span className={cn("text-[11px] font-semibold", productStockFilter === "out" ? "text-rose-100" : "text-rose-600/80 dark:text-rose-300/80")}>
+                      {inventoryStockSummary.outOfStockItems.length > 0 ? "Needs immediate restock" : "Zero stockouts"}
+                    </span>
+                  </div>
+                </button>
+
+                {/* Low Stock Margin Action Card */}
+                <button
+                  type="button"
+                  onClick={() => setProductStockFilter(productStockFilter === "low" ? "all" : "low")}
+                  className={cn(
+                    "text-left rounded-2xl p-3.5 border transition-all relative overflow-hidden group",
+                    productStockFilter === "low"
+                      ? "bg-amber-500 text-white border-amber-400 shadow-lg shadow-amber-500/25 ring-2 ring-amber-300/60"
+                      : inventoryStockSummary.lowStockItems.length > 0
+                        ? "bg-amber-50/90 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800/80 hover:border-amber-500 shadow-xs"
+                        : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 opacity-80"
+                  )}
+                >
+                  <div className="flex items-center justify-between">
+                    <span
+                      className={cn(
+                        "text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5",
+                        productStockFilter === "low" ? "text-amber-50" : "text-amber-700 dark:text-amber-400"
+                      )}
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      Low Stock Margin
+                    </span>
+                    <span
+                      className={cn(
+                        "text-[10px] font-bold px-2 py-0.5 rounded-full",
+                        productStockFilter === "low" ? "bg-white/20 text-white" : "bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-300"
+                      )}
+                    >
+                      {productStockFilter === "low" ? "Filtering" : "Check Margin"}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between mt-1.5">
+                    <span className={cn("text-2xl font-black tabular-nums", productStockFilter === "low" ? "text-white" : "text-amber-700 dark:text-amber-300")}>
+                      {inventoryStockSummary.lowStockItems.length}
+                    </span>
+                    <span className={cn("text-[11px] font-semibold", productStockFilter === "low" ? "text-amber-50" : "text-amber-700/80 dark:text-amber-300/80")}>
+                      {inventoryStockSummary.lowStockItems.length > 0 ? "At or below alert limit" : "All margins safe"}
+                    </span>
+                  </div>
+                </button>
+
+                {/* Healthy In-Stock Summary Card */}
+                <button
+                  type="button"
+                  onClick={() => setProductStockFilter(productStockFilter === "in" ? "all" : "in")}
+                  className={cn(
+                    "text-left rounded-2xl p-3.5 border transition-all relative overflow-hidden group",
+                    productStockFilter === "in"
+                      ? "bg-emerald-600 text-white border-emerald-500 shadow-lg shadow-emerald-600/25 ring-2 ring-emerald-400/50"
+                      : "bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-200 dark:border-emerald-800/70 hover:border-emerald-500 shadow-xs"
+                  )}
+                >
+                  <div className="flex items-center justify-between">
+                    <span
+                      className={cn(
+                        "text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5",
+                        productStockFilter === "in" ? "text-emerald-100" : "text-emerald-700 dark:text-emerald-400"
+                      )}
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Active In Stock
+                    </span>
+                    <span
+                      className={cn(
+                        "text-[10px] font-bold px-2 py-0.5 rounded-full",
+                        productStockFilter === "in" ? "bg-white/20 text-white" : "bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300"
+                      )}
+                    >
+                      {productStockFilter === "in" ? "Filtering" : "Healthy Level"}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between mt-1.5">
+                    <span className={cn("text-2xl font-black tabular-nums", productStockFilter === "in" ? "text-white" : "text-emerald-700 dark:text-emerald-300")}>
+                      {inventoryStockSummary.inStockItems.length}
+                    </span>
+                    <span className={cn("text-[11px] font-semibold", productStockFilter === "in" ? "text-emerald-100" : "text-emerald-700/80 dark:text-emerald-300/80")}>
+                      Ready on POS &amp; Web Store
+                    </span>
+                  </div>
+                </button>
+              </div>
+
+              {/* ─── PRIORITY OUT-OF-STOCK SPOTLIGHT STRIP (Shown whenever items are out of stock) ─── */}
+              {inventoryStockSummary.outOfStockItems.length > 0 && (
+                <div className="rounded-2xl border-2 border-rose-300 dark:border-rose-800/80 bg-gradient-to-r from-rose-50 via-white to-rose-50/60 dark:from-rose-950/40 dark:via-slate-900 dark:to-rose-950/20 p-3.5 sm:p-4 shadow-sm space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 shadow-xs">
+                        <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+                        Out of Stock Alert ({inventoryStockSummary.outOfStockItems.length})
+                      </span>
+                      <p className="text-xs font-semibold text-rose-800 dark:text-rose-200">
+                        Paused from checkout on POS &amp; Storefront until restocked or re-enabled
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setProductStockFilter("out")}
+                      className="text-[11px] font-extrabold text-rose-700 dark:text-rose-300 hover:underline"
+                    >
+                      Show All Out-of-Stock →
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+                    {inventoryStockSummary.outOfStockItems.slice(0, 8).map((item) => (
+                      <div
+                        key={item._id}
+                        className="flex items-center gap-2 bg-white dark:bg-slate-950 border border-rose-200 dark:border-rose-800/80 rounded-xl px-2.5 py-1.5 shrink-0 shadow-xs"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setViewingProduct(item)}
+                          className="text-left group"
+                        >
+                          <p className="text-xs font-extrabold text-slate-900 dark:text-white group-hover:text-rose-600 line-clamp-1 max-w-[140px]">
+                            {item.name}
+                          </p>
+                          <p className="text-[10px] text-rose-600 dark:text-rose-400 font-bold">
+                            {item.isAvailable === false ? "Marked Unavailable" : "0 Qty Remaining"}
+                          </p>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenRestockModal(item)}
+                          className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-black whitespace-nowrap transition"
+                        >
+                          + Restock
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* ─── LOW STOCK MARGIN SPOTLIGHT STRIP (Shown whenever items hit low stock margin) ─── */}
+              {inventoryStockSummary.lowStockItems.length > 0 && (
+                <div className="rounded-2xl border-2 border-amber-300 dark:border-amber-800/80 bg-gradient-to-r from-amber-50 via-white to-amber-50/60 dark:from-amber-950/35 dark:via-slate-900 dark:to-amber-950/20 p-3.5 sm:p-4 shadow-sm space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2.5 py-1 rounded-lg bg-amber-500 text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 shadow-xs">
+                        <AlertTriangle className="w-3 h-3" />
+                        Low Stock Margin ({inventoryStockSummary.lowStockItems.length})
+                      </span>
+                      <p className="text-xs font-semibold text-amber-900 dark:text-amber-200">
+                        Running close to safety stock threshold — restock early to prevent empty shelves
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setProductStockFilter("low")}
+                      className="text-[11px] font-extrabold text-amber-700 dark:text-amber-300 hover:underline"
+                    >
+                      Filter Low Stock →
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+                    {inventoryStockSummary.lowStockItems.slice(0, 8).map((item) => (
+                      <div
+                        key={item._id}
+                        className="flex items-center gap-2 bg-white dark:bg-slate-950 border border-amber-200 dark:border-amber-800/80 rounded-xl px-2.5 py-1.5 shrink-0 shadow-xs"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setViewingProduct(item)}
+                          className="text-left group"
+                        >
+                          <p className="text-xs font-extrabold text-slate-900 dark:text-white group-hover:text-amber-600 line-clamp-1 max-w-[140px]">
+                            {item.name}
+                          </p>
+                          <p className="text-[10px] text-amber-700 dark:text-amber-400 font-bold">
+                            {item.stockQuantity} {item.unit} left (Margin ≤ {item.minStockAlert ?? 5})
+                          </p>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenRestockModal(item)}
+                          className="px-2 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-white text-[10px] font-black whitespace-nowrap transition"
+                        >
+                          + Restock
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Search, Category Filter & Stock/Cold-Store Status Filters */}
+              <div className="space-y-2.5">
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <div className="relative flex-1">
+                    <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      placeholder="Search by title, SKU, brand, sub-category, batch #, supplier..."
+                      value={productSearch}
+                      onChange={(e) => setProductSearch(e.target.value)}
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+                    {[
+                      { id: "all", label: `All (${products.length})` },
+                      { id: "in", label: `🟢 In Stock (${inventoryStockSummary.inStockItems.length})` },
+                      { id: "low", label: `⚠️ Low Margin (${inventoryStockSummary.lowStockItems.length})` },
+                      { id: "out", label: `🚫 Out of Stock (${inventoryStockSummary.outOfStockItems.length})` },
+                      { id: "chilled", label: `❄️ Chilled (${inventoryStockSummary.chilledCount})` },
+                      { id: "frozen", label: `🧊 Frozen (${inventoryStockSummary.frozenCount})` },
+                    ].map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => setProductStockFilter(st.id)}
+                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap transition border ${productStockFilter === st.id
+                            ? "bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-600"
+                            : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-emerald-500/40"
+                          }`}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-1">
+                  <button
+                    type="button"
+                    onClick={() => setProductCategoryFilter("all")}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition ${productCategoryFilter === "all"
+                      ? "bg-emerald-600 text-white shadow-xs"
+                      : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-800"
+                      }`}
+                  >
+                    All Categories ({products.length})
+                  </button>
+                  {STORE_CATEGORY_LIST.map((c) => {
+                    const count = products.filter((p) => p.category === c.id).length;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setProductCategoryFilter(c.id)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition flex items-center gap-1 ${productCategoryFilter === c.id
+                          ? "bg-emerald-600 text-white shadow-xs"
+                          : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-800"
+                          }`}
+                      >
+                        <span>{c.emoji} {c.label}</span>
+                        <span className="text-[10px] opacity-75">({count})</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* ─── VISUAL INVENTORY CARDS GRID (Default View — Active Stock Label Over Each Item Card) ─── */}
+              {(inventoryViewMode === "cards") && (
+                <>
+                  {filteredProducts.length === 0 ? (
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center space-y-2">
+                      <Package className="w-10 h-10 text-slate-300 mx-auto" />
+                      <p className="text-sm font-bold text-slate-700 dark:text-slate-300">No items match the selected filter</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProductCategoryFilter("all");
+                          setProductStockFilter("all");
+                          setProductSearch("");
+                        }}
+                        className="text-xs font-bold text-emerald-600 hover:underline"
+                      >
+                        Reset Inventory Filters
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                       {filteredProducts.map((p) => {
-                        const isLowStock = p.stockQuantity <= p.minStockAlert;
+                        const minThreshold = p.minStockAlert ?? 5;
+                        const isOut = p.isAvailable === false || p.stockQuantity <= 0;
+                        const isLowStock = !isOut && p.stockQuantity <= minThreshold;
+                        const catMeta = getCategoryMeta(p.category);
+                        const gallery = normalizeGalleryFromProduct(p);
+                        const totalPhotos = [
+                          ...new Set([
+                            ...gallery.mainImages,
+                            ...gallery.brandImages,
+                            ...gallery.packagingImages,
+                            ...gallery.additionalImages,
+                          ]),
+                        ].length;
+                        const coverImg = gallery.mainImages[0] || p.images?.[0];
+                        const brandThumb = gallery.brandImages[0];
+                        const stockBarPct = isOut
+                          ? 0
+                          : Math.min(100, Math.max(8, Math.round((p.stockQuantity / Math.max(minThreshold * 3, 15)) * 100)));
+
                         return (
-                          <tr key={p._id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30 transition">
-                            {/* Product Image Thumbnail */}
-                            <td className="px-4 py-3">
-                              <div
-                                onClick={() => p.images?.[0] && setImageModalUrl(p.images[0])}
-                                className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-slate-800 overflow-hidden relative cursor-pointer group/img border border-slate-200 dark:border-slate-700/60"
-                                title="Click to view full image"
-                              >
-                                {p.images?.[0] ? (
-                                  <Image src={p.images[0]} alt={p.name} width={48} height={48} className="w-full h-full object-cover group-hover/img:scale-110 transition duration-200" />
-                                ) : (
-                                  <Package className="w-6 h-6 text-slate-400 m-auto mt-3" />
+                          <div
+                            key={p._id}
+                            onClick={() => {
+                              setActiveInspectorImage(coverImg || "");
+                              setViewingProduct(p);
+                            }}
+                            className={cn(
+                              "bg-white dark:bg-slate-900 rounded-2xl border-2 overflow-hidden flex flex-col justify-between shadow-xs hover:shadow-lg transition-all cursor-pointer group",
+                              isOut
+                                ? "border-rose-400/80 dark:border-rose-700/80 bg-rose-50/20 dark:bg-rose-950/10"
+                                : isLowStock
+                                  ? "border-amber-400/90 dark:border-amber-600/80 bg-amber-50/20 dark:bg-amber-950/10"
+                                  : "border-slate-200 dark:border-slate-800 hover:border-emerald-500/60"
+                            )}
+                          >
+                            {/* Visual Image Stage WITH Active Stock State Label Overlay */}
+                            <div className="relative h-44 w-full bg-gradient-to-br from-slate-100 to-slate-50 dark:from-slate-800/80 dark:to-slate-950 overflow-hidden flex items-center justify-center">
+                              {coverImg ? (
+                                <img
+                                  src={coverImg}
+                                  alt={p.name}
+                                  className={cn(
+                                    "w-full h-full object-cover transition duration-300",
+                                    isOut ? "grayscale opacity-55" : "group-hover:scale-105"
+                                  )}
+                                />
+                              ) : (
+                                <span className={cn("text-5xl transition-transform", isOut ? "grayscale opacity-40" : "group-hover:scale-110")}>
+                                  {catMeta.emoji}
+                                </span>
+                              )}
+
+                              {/* ACTIVE STOCK STATUS LABEL OVERLAY (TOP-LEFT & CENTER OUT-OF-STOCK STAMP) */}
+                              <div className="absolute top-2.5 left-2.5 right-2.5 flex items-start justify-between gap-2 pointer-events-none">
+                                <span
+                                  className={cn(
+                                    "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider shadow-md border",
+                                    isOut
+                                      ? "bg-rose-600 text-white border-rose-400"
+                                      : isLowStock
+                                        ? "bg-amber-500 text-white border-amber-300"
+                                        : "bg-emerald-600 text-white border-emerald-400"
+                                  )}
+                                >
+                                  <span
+                                    className={cn(
+                                      "w-2 h-2 rounded-full",
+                                      isOut ? "bg-rose-100" : isLowStock ? "bg-white animate-ping" : "bg-emerald-100"
+                                    )}
+                                  />
+                                  {isOut
+                                    ? "Out of Stock"
+                                    : isLowStock
+                                      ? `Low Stock · ${p.stockQuantity} Left`
+                                      : `In Stock · ${p.stockQuantity} ${p.unit}`}
+                                </span>
+
+                                {totalPhotos > 1 && (
+                                  <span className="px-2 py-0.5 rounded-lg bg-slate-900/80 backdrop-blur-sm text-white text-[10px] font-bold">
+                                    📷 {totalPhotos}
+                                  </span>
                                 )}
                               </div>
-                            </td>
 
-                            <td className="px-4 py-3">
-                              <div className="font-bold text-slate-900 dark:text-white text-sm">{p.name}</div>
-                              <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                                SKU: {p.sku} {p.brand ? `• ${p.brand}` : ""}
-                              </div>
-                            </td>
-
-                            <td className="px-4 py-3">
-                              <span className="capitalize px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                                {p.category === "farming" ? "Cattle Feed" : p.category}
-                              </span>
-                            </td>
-
-                            <td className="px-4 py-3 font-semibold">
-                              <span className="text-emerald-600 dark:text-emerald-400 font-bold">₹{p.price}</span>
-                              {p.mrp > p.price && (
-                                <span className="text-[10px] text-slate-400 line-through ml-1.5">₹{p.mrp}</span>
+                              {isOut && (
+                                <div className="absolute inset-0 bg-rose-950/35 backdrop-blur-[1px] flex items-center justify-center pointer-events-none">
+                                  <span className="px-3.5 py-1 rounded-full bg-rose-600 text-white text-xs font-black uppercase tracking-wider shadow-lg border border-white/40">
+                                    {p.isAvailable === false ? "Marked Out of Stock" : "0 Stock Left"}
+                                  </span>
+                                </div>
                               )}
-                              <span className="text-[10px] text-slate-400 block font-normal">per {p.unit}</span>
-                            </td>
 
-                            <td className="px-4 py-3">
-                              <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isLowStock
-                                  ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20"
-                                  : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
-                                  }`}
-                              >
-                                {p.stockQuantity} {p.unit}
-                              </span>
-                            </td>
+                              {/* Bottom Overlays: Cold Storage & Brand Image Thumb */}
+                              <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1">
+                                  {(p.storageType === "chilled" || p.storageType === "frozen") && (
+                                    <span
+                                      className={cn(
+                                        "px-2 py-0.5 rounded-lg text-[9px] font-extrabold shadow-xs inline-flex items-center gap-1",
+                                        p.storageType === "frozen" ? "bg-indigo-600 text-white" : "bg-sky-500 text-white"
+                                      )}
+                                    >
+                                      <Snowflake className="w-2.5 h-2.5" />
+                                      {p.storageTempRange || (p.storageType === "frozen" ? "Frozen" : "Chilled")}
+                                    </span>
+                                  )}
+                                  {p.category === mostOrderedCategory && (
+                                    <span className="px-2 py-0.5 rounded-lg text-[9px] font-extrabold bg-amber-500 text-white shadow-xs inline-flex items-center gap-0.5">
+                                      <Flame className="w-2.5 h-2.5" /> Top Cat
+                                    </span>
+                                  )}
+                                </div>
 
-                            <td className="px-4 py-3 text-right">
-                              <div className="flex items-center justify-end gap-1.5">
-                                <button
-                                  onClick={() => handleOpenEditProduct(p)}
-                                  className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 transition"
-                                  title="Edit Product"
-                                >
-                                  <Edit className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  onClick={() =>
-                                    setDeleteModal({
-                                      isOpen: true,
-                                      type: "product",
-                                      item: p,
-                                      loading: false,
-                                    })
-                                  }
-                                  className="p-1.5 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 transition"
-                                  title="Delete Product"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                {brandThumb && (
+                                  <div
+                                    className="w-7 h-7 rounded-lg bg-white p-0.5 border border-slate-200 shadow-md overflow-hidden shrink-0"
+                                    title={`Brand Image: ${p.brand || "Brand"}`}
+                                  >
+                                    <img src={brandThumb} alt={p.brand || "Brand"} className="w-full h-full object-contain rounded" />
+                                  </div>
+                                )}
                               </div>
-                            </td>
-                          </tr>
+                            </div>
+
+                            {/* Card Body */}
+                            <div className="p-3.5 space-y-2.5 flex-1 flex flex-col justify-between">
+                              <div>
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 truncate">
+                                    {catMeta.emoji} {catMeta.shortLabel}
+                                  </span>
+                                  {p.brand && (
+                                    <span className="text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400 truncate max-w-[110px]">
+                                      {p.brand}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <h3 className="font-extrabold text-sm text-slate-900 dark:text-white line-clamp-2 mt-1.5 leading-snug group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                                  {p.name}
+                                </h3>
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                                  {p.subCategory || "General"} • {p.packageSize || `1 ${p.unit}`}
+                                </p>
+
+                                {/* Visual Stock vs Margin Meter */}
+                                <div className="mt-2.5 space-y-1">
+                                  <div className="flex items-center justify-between text-[10px] font-bold">
+                                    <span
+                                      className={cn(
+                                        isOut
+                                          ? "text-rose-600 dark:text-rose-400"
+                                          : isLowStock
+                                            ? "text-amber-700 dark:text-amber-400"
+                                            : "text-emerald-700 dark:text-emerald-400"
+                                      )}
+                                    >
+                                      {isOut
+                                        ? p.isAvailable === false
+                                          ? "Offline / Unavailable"
+                                          : "Out of Stock (0 Qty)"
+                                        : isLowStock
+                                          ? `Low Stock Margin (${p.stockQuantity} / Min ${minThreshold})`
+                                          : `In Stock (${p.stockQuantity} ${p.unit})`}
+                                    </span>
+                                    <span className="text-slate-400 font-mono">{p.sku}</span>
+                                  </div>
+                                  <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                    <div
+                                      className={cn(
+                                        "h-full rounded-full transition-all",
+                                        isOut ? "bg-rose-500" : isLowStock ? "bg-amber-500" : "bg-emerald-500"
+                                      )}
+                                      style={{ width: `${stockBarPct}%` }}
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Footer Price & Quick Controls */}
+                              <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2" onClick={(e) => e.stopPropagation()}>
+                                <div className="flex items-baseline justify-between">
+                                  <div className="flex items-baseline gap-1.5">
+                                    <span className="text-base font-black text-emerald-600 dark:text-emerald-400">₹{p.price}</span>
+                                    {p.mrp > p.price && (
+                                      <span className="text-[11px] text-slate-400 line-through">₹{p.mrp}</span>
+                                    )}
+                                  </div>
+                                  <span className="text-[10px] text-slate-400 font-semibold">
+                                    Cost ₹{p.costPrice || 0} • GST {p.gstRate ?? 5}%
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenRestockModal(p)}
+                                    className={cn(
+                                      "flex-1 py-1.5 px-2 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 border transition",
+                                      isOut || isLowStock
+                                        ? "bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-600 shadow-xs"
+                                        : "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100"
+                                    )}
+                                  >
+                                    <RefreshCw className="w-3 h-3" />
+                                    Restock
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleProductAvailability(p)}
+                                    className={cn(
+                                      "py-1.5 px-2.5 rounded-xl text-[11px] font-bold border transition",
+                                      p.isAvailable === false
+                                        ? "bg-emerald-600 text-white border-emerald-600"
+                                        : "bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800 hover:bg-amber-100"
+                                    )}
+                                    title={p.isAvailable === false ? "Mark In Stock" : "Mark Out of Stock"}
+                                  >
+                                    {p.isAvailable === false ? "Enable" : "Out Stock"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEditProduct(p)}
+                                    className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:text-emerald-600"
+                                    title="Edit & Upload Images"
+                                  >
+                                    <Edit className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setDeleteModal({
+                                        isOpen: true,
+                                        type: "product",
+                                        item: p,
+                                        loading: false,
+                                      })
+                                    }
+                                    className="p-1.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20"
+                                    title="Delete Product"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
                         );
                       })}
-                    </tbody>
-                  </table>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* ─── PRODUCTS TABLE VIEW (Optional Toggle) ─── */}
+              {inventoryViewMode === "table" && (
+                <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 dark:bg-slate-950/70 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[11px] border-b border-slate-200 dark:border-slate-800">
+                        <tr>
+                          <th className="px-4 py-3">Photo</th>
+                          <th className="px-4 py-3">Product Name, Batch &amp; Cold Store</th>
+                          <th className="px-4 py-3">Category</th>
+                          <th className="px-4 py-3">Price / Margin</th>
+                          <th className="px-4 py-3">Active Stock State</th>
+                          <th className="px-4 py-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-slate-600 dark:text-slate-300">
+                        {filteredProducts.map((p) => {
+                          const isOut = p.isAvailable === false || p.stockQuantity <= 0;
+                          const isLowStock = !isOut && p.stockQuantity <= (p.minStockAlert ?? 5);
+                          const catMeta = getCategoryMeta(p.category);
+                          return (
+                            <tr
+                              key={p._id}
+                              onClick={() => {
+                                setActiveInspectorImage(p.images?.[0] || "");
+                                setViewingProduct(p);
+                              }}
+                              className="hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition cursor-pointer"
+                            >
+                              <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                                <div
+                                  onClick={() => (p.images?.[0] ? setImageModalUrl(p.images[0]) : setViewingProduct(p))}
+                                  className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-slate-800 overflow-hidden relative cursor-pointer group/img border border-slate-200 dark:border-slate-700/60 flex items-center justify-center"
+                                  title="Click to view image"
+                                >
+                                  {p.images?.[0] ? (
+                                    <img src={p.images[0]} alt={p.name} className="w-full h-full object-cover group-hover/img:scale-110 transition duration-200" />
+                                  ) : (
+                                    <span className="text-xl">{catMeta.emoji}</span>
+                                  )}
+                                </div>
+                              </td>
+
+                              <td className="px-4 py-3">
+                                <div className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-1.5 flex-wrap">
+                                  <span>{p.name}</span>
+                                  {p.storageType === "chilled" && (
+                                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-600 dark:text-sky-300 font-bold">❄️ {p.storageTempRange || "Chilled"}</span>
+                                  )}
+                                  {p.storageType === "frozen" && (
+                                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 font-bold">🧊 {p.storageTempRange || "Frozen"}</span>
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                  SKU: {p.sku} {p.brand ? `• ${p.brand}` : ""} {p.batchNumber ? `• Batch ${p.batchNumber}` : ""}
+                                  {p.expiryDate ? ` • Exp: ${new Date(p.expiryDate).toLocaleDateString("en-IN")}` : ""}
+                                </div>
+                              </td>
+
+                              <td className="px-4 py-3">
+                                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 whitespace-nowrap">
+                                  {catMeta.emoji} {catMeta.shortLabel}
+                                </span>
+                                <span className="text-[10px] text-slate-400 block mt-0.5">{p.subCategory || "General"}</span>
+                              </td>
+
+                              <td className="px-4 py-3 font-semibold">
+                                <div className="flex items-baseline gap-1.5">
+                                  <span className="text-emerald-600 dark:text-emerald-400 font-bold">₹{p.price}</span>
+                                  {p.mrp > p.price && (
+                                    <span className="text-[10px] text-slate-400 line-through">₹{p.mrp}</span>
+                                  )}
+                                </div>
+                                <span className="text-[10px] text-slate-400 block font-normal">
+                                  Cost: ₹{p.costPrice || 0} • GST {p.gstRate ?? 5}%
+                                </span>
+                              </td>
+
+                              <td className="px-4 py-3">
+                                {isOut ? (
+                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 whitespace-nowrap">
+                                    🚫 Out of Stock ({p.stockQuantity})
+                                  </span>
+                                ) : isLowStock ? (
+                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 whitespace-nowrap">
+                                    ⚠️ Low Stock: {p.stockQuantity} {p.unit}
+                                  </span>
+                                ) : (
+                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 whitespace-nowrap">
+                                    🟢 In Stock: {p.stockQuantity} {p.unit}
+                                  </span>
+                                )}
+                              </td>
+
+                              <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenRestockModal(p)}
+                                    className="px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800 text-[10px] font-extrabold flex items-center gap-1 transition"
+                                    title="Restock this item"
+                                  >
+                                    <RefreshCw className="w-3 h-3" />
+                                    <span>Restock</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleProductAvailability(p)}
+                                    className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition ${p.isAvailable === false
+                                        ? "bg-emerald-600 text-white border-emerald-600"
+                                        : "bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800 hover:bg-amber-100"
+                                      }`}
+                                    title={p.isAvailable === false ? "Mark In Stock" : "Mark Out of Stock"}
+                                  >
+                                    {p.isAvailable === false ? "Enable" : "Out Stock"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEditProduct(p)}
+                                    className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 transition"
+                                    title="Edit Product"
+                                  >
+                                    <Edit className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setDeleteModal({
+                                        isOpen: true,
+                                        type: "product",
+                                        item: p,
+                                        loading: false,
+                                      })
+                                    }
+                                    className="p-1.5 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 transition"
+                                    title="Delete Product"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
 
@@ -3075,8 +4603,8 @@ export default function DairyAdminStorePage() {
                       key={ch.id}
                       onClick={() => setCouponChannelFilter(ch.id)}
                       className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${couponChannelFilter === ch.id
-                          ? "bg-emerald-600 text-white shadow-xs"
-                          : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200"
+                        ? "bg-emerald-600 text-white shadow-xs"
+                        : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200"
                         }`}
                     >
                       {ch.label}
@@ -3098,8 +4626,8 @@ export default function DairyAdminStorePage() {
                       key={aud.id}
                       onClick={() => setCouponAudienceFilter(aud.id)}
                       className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${couponAudienceFilter === aud.id
-                          ? "bg-emerald-600 text-white shadow-xs"
-                          : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200"
+                        ? "bg-emerald-600 text-white shadow-xs"
+                        : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200"
                         }`}
                     >
                       {aud.label}
@@ -3134,8 +4662,8 @@ export default function DairyAdminStorePage() {
                           <button
                             onClick={() => handleToggleCoupon(c)}
                             className={`text-[10px] font-black px-2.5 py-1 rounded-full transition ${c.isActive
-                                ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
-                                : "bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
+                              ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                              : "bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
                               }`}
                           >
                             {c.isActive ? "🟢 Active" : "⚪ Inactive"}
@@ -4019,14 +5547,427 @@ export default function DairyAdminStorePage() {
       )}
 
       {/* ══════════════════════════════════════════════════════════════════════
-          ADD / EDIT PRODUCT MODAL
+          INVENTORY PRODUCT DETAIL & COLD-STORE BUSINESS INSPECTOR MODAL
+      ══════════════════════════════════════════════════════════════════════ */}
+      {viewingProduct && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setViewingProduct(null)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-2xl w-full p-5 sm:p-6 space-y-4 shadow-2xl max-h-[92vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {(() => {
+              const catMeta = getCategoryMeta(viewingProduct.category);
+              const isOut = viewingProduct.stockQuantity <= 0 || viewingProduct.isAvailable === false;
+              const isLow = !isOut && viewingProduct.stockQuantity <= (viewingProduct.minStockAlert ?? 5);
+              const marginRs = viewingProduct.costPrice ? Number(viewingProduct.price || 0) - Number(viewingProduct.costPrice || 0) : null;
+              const marginPct = viewingProduct.costPrice && viewingProduct.price
+                ? Math.round((marginRs / Number(viewingProduct.price)) * 100)
+                : null;
+              return (
+                <>
+                  <div className="flex items-start justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden flex items-center justify-center shrink-0">
+                        {viewingProduct.images?.[0] ? (
+                          <img src={viewingProduct.imageGallery?.mainImages?.[0] || viewingProduct.images[0]} alt={viewingProduct.name} className="w-full h-full object-cover" />
+                        ) : (
+                          <span className="text-3xl">{catMeta.emoji}</span>
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                            {catMeta.emoji} {catMeta.label}
+                          </span>
+                          {viewingProduct.category === mostOrderedCategory && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 inline-flex items-center gap-1">
+                              <Flame className="w-3 h-3" /> Most Ordered Category
+                            </span>
+                          )}
+                          <span
+                            className={cn(
+                              "px-2 py-0.5 rounded-full text-[10px] font-black border",
+                              isOut
+                                ? "bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800"
+                                : isLow
+                                  ? "bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800"
+                                  : "bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800"
+                            )}
+                          >
+                            {isOut
+                              ? viewingProduct.isAvailable === false
+                                ? "Manually Out of Stock"
+                                : "Out of Stock (0 Qty)"
+                              : isLow
+                                ? `Low Stock (${viewingProduct.stockQuantity})`
+                                : `In Stock (${viewingProduct.stockQuantity} ${viewingProduct.unit || "pcs"})`}
+                          </span>
+                        </div>
+                        <h3 className="font-extrabold text-base sm:text-lg text-slate-900 dark:text-white leading-tight">
+                          {viewingProduct.name}
+                        </h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                          {viewingProduct.brand || "Local Farm Brand"} · {viewingProduct.packageSize || viewingProduct.unit || "Standard"}
+                          {viewingProduct.sku ? ` · SKU: ${viewingProduct.sku}` : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setViewingProduct(null)}
+                      className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-white shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {/* Pricing & Profit Snapshot */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900">
+                      <p className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-400">Selling Price</p>
+                      <p className="text-lg font-black text-emerald-700 dark:text-emerald-300">₹{viewingProduct.price}</p>
+                      {viewingProduct.mrp > viewingProduct.price && (
+                        <p className="text-[10px] text-slate-500 line-through">MRP ₹{viewingProduct.mrp}</p>
+                      )}
+                    </div>
+                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
+                      <p className="text-[10px] font-bold uppercase text-slate-500">Cost / Margin</p>
+                      <p className="text-base font-black text-slate-900 dark:text-white">
+                        {viewingProduct.costPrice ? `₹${viewingProduct.costPrice}` : "—"}
+                      </p>
+                      <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">
+                        {marginRs !== null ? `+₹${marginRs} (${marginPct}%)` : `Floor ₹${viewingProduct.minSellingPrice || 0}`}
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
+                      <p className="text-[10px] font-bold uppercase text-slate-500">Total Sold</p>
+                      <p className="text-base font-black text-slate-900 dark:text-white">{viewingProduct.totalSoldCount || 0} units</p>
+                      <p className="text-[10px] text-slate-500">Alert below {viewingProduct.minStockAlert || 10}</p>
+                    </div>
+                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
+                      <p className="text-[10px] font-bold uppercase text-slate-500">Tax &amp; HSN</p>
+                      <p className="text-base font-black text-slate-900 dark:text-white">{viewingProduct.gstRate ?? 5}% GST</p>
+                      <p className="text-[10px] text-slate-500 font-mono">HSN: {viewingProduct.hsnCode || "—"}</p>
+                    </div>
+                  </div>
+
+                  {/* Cold-Store & Supply Chain Specs */}
+                  <div className="rounded-2xl border border-cyan-200 dark:border-cyan-900/60 bg-cyan-50/60 dark:bg-cyan-950/20 p-4 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs font-extrabold text-cyan-800 dark:text-cyan-300 flex items-center gap-1.5 uppercase tracking-wider">
+                        <Snowflake className="w-3.5 h-3.5" />
+                        Cold-Store &amp; Business Traceability
+                      </h4>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white dark:bg-slate-900 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-800 uppercase">
+                        {viewingProduct.storageType || "ambient"} · {viewingProduct.storageTempRange || "Room Temp"}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+                      <div className="bg-white/80 dark:bg-slate-900/70 rounded-xl p-2.5 border border-cyan-100 dark:border-slate-800">
+                        <span className="text-[10px] text-slate-400 block">Batch Number</span>
+                        <strong className="font-mono text-slate-800 dark:text-slate-200">{viewingProduct.batchNumber || "Not set"}</strong>
+                      </div>
+                      <div className="bg-white/80 dark:bg-slate-900/70 rounded-xl p-2.5 border border-cyan-100 dark:border-slate-800">
+                        <span className="text-[10px] text-slate-400 block">Expiry Date</span>
+                        <strong className="text-slate-800 dark:text-slate-200">
+                          {viewingProduct.expiryDate ? new Date(viewingProduct.expiryDate).toLocaleDateString("en-IN") : "Not set"}
+                        </strong>
+                      </div>
+                      <div className="bg-white/80 dark:bg-slate-900/70 rounded-xl p-2.5 border border-cyan-100 dark:border-slate-800">
+                        <span className="text-[10px] text-slate-400 block">Shelf Life</span>
+                        <strong className="text-slate-800 dark:text-slate-200">
+                          {viewingProduct.shelfLifeDays ? `${viewingProduct.shelfLifeDays} days` : "—"}
+                        </strong>
+                      </div>
+                      <div className="bg-white/80 dark:bg-slate-900/70 rounded-xl p-2.5 border border-cyan-100 dark:border-slate-800">
+                        <span className="text-[10px] text-slate-400 block">Supplier / Dairy Unit</span>
+                        <strong className="text-slate-800 dark:text-slate-200 truncate block">{viewingProduct.supplierName || "In-house / Local"}</strong>
+                      </div>
+                      <div className="bg-white/80 dark:bg-slate-900/70 rounded-xl p-2.5 border border-cyan-100 dark:border-slate-800">
+                        <span className="text-[10px] text-slate-400 block">Barcode / EAN</span>
+                        <strong className="font-mono text-slate-800 dark:text-slate-200">{viewingProduct.barcode || "—"}</strong>
+                      </div>
+                      <div className="bg-white/80 dark:bg-slate-900/70 rounded-xl p-2.5 border border-cyan-100 dark:border-slate-800">
+                        <span className="text-[10px] text-slate-400 block">Last Restocked</span>
+                        <strong className="text-slate-800 dark:text-slate-200">
+                          {viewingProduct.lastRestockedAt ? new Date(viewingProduct.lastRestockedAt).toLocaleDateString("en-IN") : "Initial stock"}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  {viewingProduct.description && (
+                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300">
+                      {viewingProduct.description}
+                    </div>
+                  )}
+
+                  {/* Multi-Image Categorized Gallery Viewer */}
+                  {(() => {
+                    const inspectorGallery = normalizeGalleryFromProduct(viewingProduct);
+                    const allGalleryImages = [
+                      ...inspectorGallery.mainImages,
+                      ...inspectorGallery.brandImages,
+                      ...inspectorGallery.packagingImages,
+                      ...inspectorGallery.additionalImages,
+                    ];
+                    if (allGalleryImages.length === 0) return null;
+                    const focusedUrl = activeInspectorImage || allGalleryImages[0];
+                    return (
+                      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                            <ImagePlus className="w-3.5 h-3.5 text-emerald-600" />
+                            Product Media Gallery ({allGalleryImages.length})
+                          </h4>
+                          <span className="text-[10px] text-slate-500">Click any thumbnail to inspect</span>
+                        </div>
+
+                        {focusedUrl && (
+                          <div className="h-44 sm:h-52 w-full rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden flex items-center justify-center">
+                            <img src={focusedUrl} alt={viewingProduct.name} className="max-h-full max-w-full object-contain" />
+                          </div>
+                        )}
+
+                        <div className="space-y-2">
+                          {IMAGE_SUBCATEGORY_LIST.map((cat) => {
+                            const imgs = inspectorGallery[cat.key] || [];
+                            if (!imgs.length) return null;
+                            return (
+                              <div key={cat.key} className="space-y-1">
+                                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                                  {cat.label} ({imgs.length})
+                                </span>
+                                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                                  {imgs.map((url, idx) => (
+                                    <button
+                                      key={`${cat.key}-${idx}`}
+                                      type="button"
+                                      onClick={() => setActiveInspectorImage(url)}
+                                      className={cn(
+                                        "w-12 h-12 rounded-xl overflow-hidden border-2 shrink-0 transition bg-white dark:bg-slate-900",
+                                        focusedUrl === url
+                                          ? "border-emerald-600 ring-2 ring-emerald-500/30"
+                                          : "border-slate-200 dark:border-slate-700 hover:border-emerald-400"
+                                      )}
+                                    >
+                                      <img src={url} alt={`${cat.label} ${idx + 1}`} className="w-full h-full object-cover" />
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Quick Business Actions */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        onClick={() => handleOpenRestockModal(viewingProduct)}
+                        className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl gap-1.5"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" /> Restock Item
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => handleToggleProductAvailability(viewingProduct)}
+                        className={cn(
+                          "font-bold text-xs rounded-xl",
+                          viewingProduct.isAvailable !== false
+                            ? "border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                            : "border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                        )}
+                      >
+                        {viewingProduct.isAvailable !== false ? "Mark Out of Stock" : "Enable / Mark Available"}
+                      </Button>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          const target = viewingProduct;
+                          setViewingProduct(null);
+                          handleOpenEditProduct(target);
+                        }}
+                        className="border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs rounded-xl gap-1.5"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" /> Edit Full Details
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => setViewingProduct(null)}
+                        className="text-xs rounded-xl"
+                      >
+                        Close
+                      </Button>
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
+      {/* ══════════════════════════════════════════════════════════════════════
+          QUICK RESTOCK & BATCH UPDATE MODAL
+      ══════════════════════════════════════════════════════════════════════ */}
+      {restockModal.isOpen && restockModal.product && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-5 sm:p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div>
+                <h3 className="font-extrabold text-base text-slate-900 dark:text-white flex items-center gap-2">
+                  <RefreshCw className="w-4 h-4 text-emerald-600" />
+                  Restock Inventory Item
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate max-w-[300px]">
+                  {restockModal.product.name} · Current Stock:{" "}
+                  <strong className="text-emerald-600 dark:text-emerald-400">{restockModal.product.stockQuantity}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRestockModal((prev) => ({ ...prev, isOpen: false }))}
+                className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleRestockSubmit} className="space-y-3.5">
+              <div>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Quick Add Quantity</label>
+                <div className="grid grid-cols-5 gap-1.5 mt-1.5 mb-2">
+                  {[5, 10, 25, 50, 100].map((amt) => (
+                    <button
+                      key={amt}
+                      type="button"
+                      onClick={() => setRestockModal((prev) => ({ ...prev, addQuantity: amt }))}
+                      className={cn(
+                        "py-1.5 rounded-xl text-xs font-extrabold border transition",
+                        Number(restockModal.addQuantity) === amt
+                          ? "bg-emerald-600 text-white border-emerald-600"
+                          : "bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-emerald-400"
+                      )}
+                    >
+                      +{amt}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="number"
+                  min="1"
+                  required
+                  value={restockModal.addQuantity}
+                  onChange={(e) => setRestockModal((prev) => ({ ...prev, addQuantity: e.target.value }))}
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+                <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mt-1">
+                  New stock after restock:{" "}
+                  <strong>{(restockModal.product.stockQuantity || 0) + (Number(restockModal.addQuantity) || 0)}</strong> units (will auto-sync live)
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">New Batch No.</label>
+                  <input
+                    type="text"
+                    value={restockModal.batchNumber}
+                    onChange={(e) => setRestockModal((prev) => ({ ...prev, batchNumber: e.target.value }))}
+                    placeholder="BATCH-2026-01"
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Expiry Date</label>
+                  <input
+                    type="date"
+                    value={restockModal.expiryDate}
+                    onChange={(e) => setRestockModal((prev) => ({ ...prev, expiryDate: e.target.value }))}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Cost Price (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={restockModal.costPrice}
+                    onChange={(e) => setRestockModal((prev) => ({ ...prev, costPrice: e.target.value }))}
+                    placeholder="Optional"
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Selling Price (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={restockModal.price}
+                    onChange={(e) => setRestockModal((prev) => ({ ...prev, price: e.target.value }))}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Supplier / Dairy Source</label>
+                <input
+                  type="text"
+                  value={restockModal.supplierName}
+                  onChange={(e) => setRestockModal((prev) => ({ ...prev, supplierName: e.target.value }))}
+                  placeholder="e.g. Anand Chilling Plant / Local Farm"
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setRestockModal((prev) => ({ ...prev, isOpen: false }))}
+                  className="border-slate-200 dark:border-slate-700 text-xs rounded-xl"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={restockModal.loading}
+                  className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl"
+                >
+                  {restockModal.loading ? "Updating Stock..." : "Confirm Restock & Go Live"}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ══════════════════════════════════════════════════════════════════════
+          ADD / EDIT PRODUCT MODAL (COLD-STORE & BUSINESS FIELDS)
       ══════════════════════════════════════════════════════════════════════ */}
       {isProductModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-2xl w-full p-5 sm:p-6 space-y-4 shadow-2xl max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
               <h3 className="font-extrabold text-base text-slate-900 dark:text-white">
-                {editingProductId ? "Edit Product" : "Add New Product"}
+                {editingProductId ? "Edit Product & Cold-Store Metadata" : "Add New Store & Cold-Store Product"}
               </h3>
               <button
                 onClick={() => setIsProductModalOpen(false)}
@@ -4036,39 +5977,97 @@ export default function DairyAdminStorePage() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveProduct} className="space-y-3">
-              <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Product Title *</label>
-                <input
-                  type="text"
-                  required
-                  value={productForm.name}
-                  onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
-                  placeholder="e.g. Pure Buffalo Ghee (1 Kg)"
-                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
+            <form onSubmit={handleSaveProduct} className="space-y-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Product Title *</label>
+                  <input
+                    type="text"
+                    required
+                    value={productForm.name}
+                    onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
+                    placeholder="e.g. Pure Buffalo Ghee (1 Kg)"
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
 
-              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Category *</label>
                   <select
                     value={productForm.category}
-                    onChange={(e) => setProductForm({ ...productForm, category: e.target.value })}
+                    onChange={(e) => {
+                      const nextCat = e.target.value;
+                      const catMeta = getCategoryMeta(nextCat);
+                      setProductForm({
+                        ...productForm,
+                        category: nextCat,
+                        subCategory: catMeta.subCategories?.[0] || "General",
+                      });
+                    }}
                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
                   >
-                    <option value="dairy">🥛 Dairy Product</option>
-                    <option value="farming">🌾 Cattle Feed &amp; Farm</option>
-                    <option value="kirana">🛒 Kirana &amp; Daily Grocery</option>
+                    {STORE_CATEGORY_LIST.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.emoji} {cat.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
+
                 <div>
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Sub-Category</label>
+                  {(() => {
+                    const presets = getCategoryMeta(productForm.category).subCategories || [];
+                    return (
+                      <div className="space-y-1.5 mt-1">
+                        <select
+                          value={presets.includes(productForm.subCategory) ? productForm.subCategory : "__custom"}
+                          onChange={(e) => {
+                            if (e.target.value !== "__custom") {
+                              setProductForm({ ...productForm, subCategory: e.target.value });
+                            }
+                          }}
+                          className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none"
+                        >
+                          {presets.map((sub) => (
+                            <option key={sub} value={sub}>
+                              {sub}
+                            </option>
+                          ))}
+                          <option value="__custom">Custom Classification...</option>
+                        </select>
+                        {!presets.includes(productForm.subCategory) && (
+                          <input
+                            type="text"
+                            value={productForm.subCategory}
+                            onChange={(e) => setProductForm({ ...productForm, subCategory: e.target.value })}
+                            placeholder="Enter formal product sub-category"
+                            className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none"
+                          />
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Brand / Manufacturer</label>
                   <input
                     type="text"
-                    value={productForm.subCategory}
-                    onChange={(e) => setProductForm({ ...productForm, subCategory: e.target.value })}
-                    placeholder="e.g. Milk &amp; Curd"
+                    value={productForm.brand}
+                    onChange={(e) => setProductForm({ ...productForm, brand: e.target.value })}
+                    placeholder="e.g. Milkify Fresh / Amul / Parag"
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Barcode / EAN</label>
+                  <input
+                    type="text"
+                    value={productForm.barcode}
+                    onChange={(e) => setProductForm({ ...productForm, barcode: e.target.value })}
+                    placeholder="e.g. 8901234567890"
                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
                   />
                 </div>
@@ -4097,6 +6096,17 @@ export default function DairyAdminStorePage() {
                   />
                 </div>
                 <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Cost Price (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={productForm.costPrice ?? ""}
+                    onChange={(e) => setProductForm({ ...productForm, costPrice: Number(e.target.value) })}
+                    placeholder="Purchase cost"
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                  />
+                </div>
+                <div>
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
                     Min Floor (₹)
                     <span className="text-[10px] text-emerald-600 block font-normal">Discount Floor</span>
@@ -4110,6 +6120,9 @@ export default function DairyAdminStorePage() {
                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
                   />
                 </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Stock Qty *</label>
                   <input
@@ -4121,29 +6134,311 @@ export default function DairyAdminStorePage() {
                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
                   />
                 </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Low Stock Alert</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={productForm.minStockAlert}
+                    onChange={(e) => setProductForm({ ...productForm, minStockAlert: Number(e.target.value) })}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Unit</label>
+                  <select
+                    value={productForm.unit}
+                    onChange={(e) => setProductForm({ ...productForm, unit: e.target.value })}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                  >
+                    <option value="liter">Liter (L)</option>
+                    <option value="kg">Kilogram (kg)</option>
+                    <option value="gm">Grams (gm)</option>
+                    <option value="packet">Packet</option>
+                    <option value="bottle">Bottle</option>
+                    <option value="bag">Bag</option>
+                    <option value="piece">Piece / Unit</option>
+                    <option value="box">Box</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Pack Size</label>
+                  <input
+                    type="text"
+                    value={productForm.packageSize}
+                    onChange={(e) => setProductForm({ ...productForm, packageSize: e.target.value })}
+                    placeholder="e.g. 500 ml Bottle"
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                  />
+                </div>
               </div>
 
-              {/* Image URL with live preview */}
+              {/* Cold Store & Compliance Details */}
+              <div className="p-3.5 rounded-2xl bg-cyan-50/70 dark:bg-cyan-950/20 border border-cyan-200 dark:border-cyan-900/60 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-cyan-800 dark:text-cyan-300 flex items-center gap-1.5">
+                    <Snowflake className="w-3.5 h-3.5" /> Cold-Store &amp; Business Compliance
+                  </span>
+                  <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={productForm.isAvailable !== false}
+                      onChange={(e) => setProductForm({ ...productForm, isAvailable: e.target.checked })}
+                      className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                    />
+                    In Stock &amp; Live
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">Storage Type</label>
+                    <select
+                      value={productForm.storageType}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const defaultTemp = val === "chilled" ? "2°C to 4°C" : val === "frozen" ? "-18°C" : "Room Temp";
+                        setProductForm({ ...productForm, storageType: val, storageTempRange: defaultTemp });
+                      }}
+                      className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                    >
+                      <option value="chilled">❄️ Chilled (Cold Store)</option>
+                      <option value="frozen">🧊 Frozen (Deep Freeze)</option>
+                      <option value="ambient">🌡️ Ambient / Room Temp</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">Temp Range</label>
+                    <input
+                      type="text"
+                      value={productForm.storageTempRange}
+                      onChange={(e) => setProductForm({ ...productForm, storageTempRange: e.target.value })}
+                      placeholder="2°C to 4°C"
+                      className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">Shelf Life (Days)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={productForm.shelfLifeDays ?? ""}
+                      onChange={(e) => setProductForm({ ...productForm, shelfLifeDays: Number(e.target.value) })}
+                      placeholder="e.g. 3"
+                      className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">Batch Number</label>
+                    <input
+                      type="text"
+                      value={productForm.batchNumber}
+                      onChange={(e) => setProductForm({ ...productForm, batchNumber: e.target.value })}
+                      placeholder="BATCH-101"
+                      className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">Expiry Date</label>
+                    <input
+                      type="date"
+                      value={productForm.expiryDate}
+                      onChange={(e) => setProductForm({ ...productForm, expiryDate: e.target.value })}
+                      className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">Supplier Name</label>
+                    <input
+                      type="text"
+                      value={productForm.supplierName}
+                      onChange={(e) => setProductForm({ ...productForm, supplierName: e.target.value })}
+                      placeholder="Dairy Union / Vendor"
+                      className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">HSN Code</label>
+                    <input
+                      type="text"
+                      value={productForm.hsnCode}
+                      onChange={(e) => setProductForm({ ...productForm, hsnCode: e.target.value })}
+                      placeholder="0401"
+                      className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">GST Rate (%)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="28"
+                      value={productForm.gstRate ?? 5}
+                      onChange={(e) => setProductForm({ ...productForm, gstRate: Number(e.target.value) })}
+                      className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">SKU / Barcode</label>
+                    <input
+                      type="text"
+                      value={productForm.sku || productForm.barcode}
+                      onChange={(e) => setProductForm({ ...productForm, sku: e.target.value })}
+                      placeholder="SKU-MILK-01"
+                      className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
               <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Image URL(s) - Comma-separated</label>
-                <input
-                  type="text"
-                  value={productForm.images}
-                  onChange={(e) => {
-                    setProductForm({ ...productForm, images: e.target.value });
-                    setPreviewImageUrl(e.target.value.split(",")[0]?.trim() || "");
-                  }}
-                  placeholder="https://images.unsplash.com/..."
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Description / Cold-Chain Notes</label>
+                <textarea
+                  rows={2}
+                  value={productForm.description}
+                  onChange={(e) => setProductForm({ ...productForm, description: e.target.value })}
+                  placeholder="Fresh farm quality, keep refrigerated..."
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white mt-1 focus:outline-none"
                 />
-                {previewImageUrl && (
-                  <div className="mt-2 flex items-center gap-2">
-                    <span className="text-[10px] text-slate-500">Live Preview:</span>
-                    <div className="w-10 h-10 rounded-lg overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-                      <Image src={previewImageUrl} alt="Preview" width={40} height={40} className="w-full h-full object-cover" />
-                    </div>
+              </div>
+
+              {/* Categorized Multi-Image Upload Gallery (Available during both Add & Edit) */}
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div>
+                    <h4 className="text-xs font-extrabold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 uppercase tracking-wider">
+                      <ImagePlus className="w-4 h-4 text-emerald-600" />
+                      Product Media &amp; Categorized Images
+                    </h4>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Upload multiple images per classification — supports bulk selection from device or pasting URLs
+                    </p>
                   </div>
-                )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {IMAGE_SUBCATEGORY_LIST.map((imgCat) => {
+                    const imgs = productForm.imageGallery?.[imgCat.key] || [];
+                    const isUploadingHere = uploadingImageCategory === imgCat.key;
+                    return (
+                      <div
+                        key={imgCat.key}
+                        className="p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+                              <span>{imgCat.label}</span>
+                              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
+                                {imgs.length}
+                              </span>
+                            </p>
+                            <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                              {imgCat.hint}
+                            </p>
+                          </div>
+
+                          <label
+                            className={cn(
+                              "px-2.5 py-1.5 rounded-xl text-[10px] font-black cursor-pointer inline-flex items-center gap-1 shrink-0 transition border",
+                              isUploadingHere
+                                ? "bg-slate-100 text-slate-400 border-slate-200 cursor-wait"
+                                : "bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-600 shadow-xs"
+                            )}
+                          >
+                            {isUploadingHere ? (
+                              <>
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                                <span>Uploading...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Upload className="w-3 h-3" />
+                                <span>Upload Multiple</span>
+                              </>
+                            )}
+                            <input
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              disabled={Boolean(uploadingImageCategory)}
+                              onChange={(e) => handleUploadCategoryImages(e, imgCat.key)}
+                              className="hidden"
+                            />
+                          </label>
+                        </div>
+
+                        {/* Paste Image URL for this formal category */}
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={customImageUrlInput[imgCat.key] || ""}
+                            onChange={(e) =>
+                              setCustomImageUrlInput((prev) => ({ ...prev, [imgCat.key]: e.target.value }))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                handleAddCategoryImageUrl(imgCat.key);
+                              }
+                            }}
+                            placeholder="Or paste image URL & click +"
+                            className="flex-1 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1 text-[11px] text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleAddCategoryImageUrl(imgCat.key)}
+                            className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-emerald-600 hover:text-white text-slate-700 dark:text-slate-200 text-xs font-bold transition"
+                            title="Add image URL"
+                          >
+                            +
+                          </button>
+                        </div>
+
+                        {/* Uploaded Image Thumbnails */}
+                        {imgs.length > 0 ? (
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            {imgs.map((url, idx) => (
+                              <div
+                                key={`${imgCat.key}-${idx}`}
+                                className="relative group/thumb w-14 h-14 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                              >
+                                <img src={url} alt={`${imgCat.label} ${idx + 1}`} className="w-full h-full object-cover" />
+                                {imgCat.key === "mainImages" && idx === 0 && (
+                                  <span className="absolute bottom-0 inset-x-0 bg-emerald-600/90 text-white text-[8px] font-black text-center py-0.2">
+                                    COVER
+                                  </span>
+                                )}
+                                <div className="absolute inset-0 bg-black/55 opacity-0 group-hover/thumb:opacity-100 transition flex items-center justify-center gap-1">
+                                  {(imgCat.key !== "mainImages" || idx !== 0) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handlePromoteToPrimaryImage(imgCat.key, idx)}
+                                      className="p-1 rounded bg-emerald-600 text-white text-[9px] font-bold"
+                                      title="Set as Primary Cover Image"
+                                    >
+                                      ★
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveCategoryImage(imgCat.key, idx)}
+                                    className="p-1 rounded bg-rose-600 text-white text-[9px] font-bold"
+                                    title="Remove image"
+                                  >
+                                    ×
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-[10px] text-slate-400 italic">No photos attached yet.</p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
@@ -4255,8 +6550,8 @@ export default function DairyAdminStorePage() {
                       key={ch.id}
                       onClick={() => setCouponForm({ ...couponForm, channel: ch.id })}
                       className={`p-3 rounded-2xl border cursor-pointer transition ${couponForm.channel === ch.id
-                          ? "bg-emerald-500/10 border-emerald-500 dark:bg-emerald-950/40"
-                          : "bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 hover:border-slate-300"
+                        ? "bg-emerald-500/10 border-emerald-500 dark:bg-emerald-950/40"
+                        : "bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 hover:border-slate-300"
                         }`}
                     >
                       <strong className="text-xs block text-slate-900 dark:text-white">{ch.label}</strong>
@@ -4284,8 +6579,8 @@ export default function DairyAdminStorePage() {
                       key={aud.id}
                       onClick={() => setCouponForm({ ...couponForm, targetAudience: aud.id })}
                       className={`p-2.5 rounded-xl border cursor-pointer text-center transition ${couponForm.targetAudience === aud.id
-                          ? "bg-emerald-500/10 border-emerald-500 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300"
-                          : "bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300"
+                        ? "bg-emerald-500/10 border-emerald-500 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300"
+                        : "bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300"
                         }`}
                     >
                       <strong className="text-xs block">{aud.label}</strong>
@@ -4359,8 +6654,8 @@ export default function DairyAdminStorePage() {
                       key={sc.id}
                       onClick={() => setCouponForm({ ...couponForm, productScope: sc.id })}
                       className={`p-2.5 rounded-xl border cursor-pointer transition ${couponForm.productScope === sc.id
-                          ? "bg-blue-500/10 border-blue-500 dark:bg-blue-950/40 text-blue-800 dark:text-blue-300"
-                          : "bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300"
+                        ? "bg-blue-500/10 border-blue-500 dark:bg-blue-950/40 text-blue-800 dark:text-blue-300"
+                        : "bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300"
                         }`}
                     >
                       <strong className="text-xs block">{sc.label}</strong>
@@ -4397,8 +6692,8 @@ export default function DairyAdminStorePage() {
                             <label
                               key={prod._id}
                               className={`flex items-center justify-between p-2 rounded-xl border cursor-pointer text-xs transition ${isSelected
-                                  ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 text-emerald-900 dark:text-emerald-200"
-                                  : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-300"
+                                ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 text-emerald-900 dark:text-emerald-200"
+                                : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-300"
                                 }`}
                             >
                               <div className="flex items-center gap-2">

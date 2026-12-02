@@ -21,7 +21,15 @@ const storeProductSchema = new mongoose.Schema(
     },
     category: {
       type: String,
-      enum: ["farming", "dairy", "kirana"],
+      enum: [
+        "dairy",
+        "ghee_sweets",
+        "cold_beverages",
+        "farming",
+        "veterinary",
+        "dairy_equipment",
+        "kirana",
+      ],
       required: true,
       index: true,
     },
@@ -51,6 +59,12 @@ const storeProductSchema = new mongoose.Schema(
     },
     highlights: [{ type: String }],
     images: [{ type: String }],
+    imageGallery: {
+      mainImages: [{ type: String }],
+      brandImages: [{ type: String }],
+      packagingImages: [{ type: String }],
+      additionalImages: [{ type: String }],
+    },
     unit: {
       type: String,
       enum: ["kg", "liter", "bag", "packet", "bottle", "piece", "gm", "box"],
@@ -88,6 +102,57 @@ const storeProductSchema = new mongoose.Schema(
     minStockAlert: {
       type: Number,
       default: 5,
+    },
+    // Business & Cold Store Logistics Fields
+    storageType: {
+      type: String,
+      enum: ["ambient", "chilled", "frozen"],
+      default: "ambient",
+      index: true,
+    },
+    storageTempRange: {
+      type: String,
+      default: "Room Temp",
+      trim: true,
+    },
+    batchNumber: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    expiryDate: {
+      type: Date,
+      default: null,
+    },
+    shelfLifeDays: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    hsnCode: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    gstRate: {
+      type: Number,
+      default: 5,
+      min: 0,
+      max: 28,
+    },
+    supplierName: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    totalSoldCount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    lastRestockedAt: {
+      type: Date,
+      default: null,
     },
     isAvailable: {
       type: Boolean,

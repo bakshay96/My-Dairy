@@ -257,20 +257,31 @@ exports.getPublicStoreBySlug = async (req, res) => {
       await profile.save();
     }
 
-    const [dairyCount, farmingCount, kiranaCount] = await Promise.all([
-      StoreProductModel.countDocuments({ adminId: profile.adminId, category: "dairy", isAvailable: true }),
-      StoreProductModel.countDocuments({ adminId: profile.adminId, category: "farming", isAvailable: true }),
-      StoreProductModel.countDocuments({ adminId: profile.adminId, category: "kirana", isAvailable: true }),
+    const resolvedAdminId = profile.adminId?._id || profile.adminId;
+    const catAgg = await StoreProductModel.aggregate([
+      { $match: { adminId: resolvedAdminId } },
+      { $group: { _id: "$category", count: { $sum: 1 } } },
     ]);
+
+    const categoryCounts = {
+      dairy: 0,
+      ghee_sweets: 0,
+      cold_beverages: 0,
+      farming: 0,
+      veterinary: 0,
+      dairy_equipment: 0,
+      kirana: 0,
+    };
+    for (const row of catAgg) {
+      if (row._id && categoryCounts[row._id] !== undefined) {
+        categoryCounts[row._id] = row.count;
+      }
+    }
 
     res.status(200).json({
       success: true,
       store: profile,
-      categoryCounts: {
-        dairy: dairyCount,
-        farming: farmingCount,
-        kirana: kiranaCount,
-      },
+      categoryCounts,
     });
   } catch (error) {
     console.error("getPublicStoreBySlug error:", error);
