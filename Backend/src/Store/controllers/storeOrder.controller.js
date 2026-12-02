@@ -83,8 +83,11 @@ exports.placeCustomerOnlineOrder = async (req, res) => {
 
     for (const item of items) {
       const product = await StoreProductModel.findOne({ _id: item.productId, adminId });
-      if (!product) {
-        return res.status(400).json({ success: false, message: `Product '${item.name}' no longer available.` });
+      if (!product || product.isAvailable === false) {
+        return res.status(400).json({
+          success: false,
+          message: `'${item.name}' is currently out of stock.`,
+        });
       }
 
       if (product.stockQuantity < item.quantity) {
@@ -424,17 +427,18 @@ exports.placeCustomerOnlineOrder = async (req, res) => {
       customerNotes: customerNotes || "",
     });
 
-    // 7. Decrement stock immediately for reserve
+    // 7. Decrement stock immediately for reserve & track sales
     for (const item of orderItems) {
       await StoreProductModel.findByIdAndUpdate(item.productId, {
-        $inc: { stockQuantity: -item.quantity },
+        $inc: { stockQuantity: -item.quantity, totalSoldCount: item.quantity },
       });
     }
 
-    // 8. Real-time emit to store admin dashboard
+    // 8. Real-time emit to store admin dashboard & storefront inventory sync
     try {
-      const { emitStoreOrderCreated } = require("../../services/socketService");
+      const { emitStoreOrderCreated, emitStoreInventoryUpdated } = require("../../services/socketService");
       emitStoreOrderCreated(adminId, newOrder);
+      emitStoreInventoryUpdated(adminId, profile?.slug, { action: "order_placed" });
     } catch (sockErr) {
       console.warn("Real-time socket emit skipped:", sockErr.message);
     }
@@ -879,10 +883,13 @@ exports.createPosCounterSale = async (req, res) => {
         return res.status(400).json({ success: false, message: `Product not found: ${item.name}` });
       }
 
-      if (product.stockQuantity < item.quantity) {
+      if (product.isAvailable === false || product.stockQuantity < item.quantity) {
         return res.status(400).json({
           success: false,
-          message: `Insufficient stock for '${product.name}'. In stock: ${product.stockQuantity}.`,
+          message:
+            product.isAvailable === false || product.stockQuantity <= 0
+              ? `'${product.name}' is currently out of stock.`
+              : `Insufficient stock for '${product.name}'. In stock: ${product.stockQuantity}.`,
         });
       }
 
@@ -935,8 +942,17 @@ exports.createPosCounterSale = async (req, res) => {
     // ── Decrement Stock only after all validation & balance checks pass ───
     for (const vp of validatedProducts) {
       vp.product.stockQuantity -= vp.quantity;
+      vp.product.totalSoldCount = (vp.product.totalSoldCount || 0) + vp.quantity;
       await vp.product.save();
     }
+
+    // Broadcast live inventory update to POS & Public Storefront
+    try {
+      const { StoreProfileModel } = require("../models");
+      const profile = await StoreProfileModel.findOne({ adminId }).select("slug").lean();
+      const { emitStoreInventoryUpdated } = require("../../services/socketService");
+      emitStoreInventoryUpdated(adminId, profile?.slug, { action: "pos_sale" });
+    } catch (_) {}
 
     const dateStr = new Date().toISOString().slice(0, 10);
     const orderNumber = generateOrderNumber("BILL");
@@ -1217,6 +1233,14 @@ exports.getStoreAnalytics = async (req, res) => {
   }
 };
 
+async function emitInventorySyncForAdmin(adminId, action) {
+  try {
+    const profile = await StoreProfileModel.findOne({ adminId }).select("slug").lean();
+    const { emitStoreInventoryUpdated } = require("../../services/socketService");
+    emitStoreInventoryUpdated(adminId, profile?.slug, { action });
+  } catch (e) {}
+}
+
 /**
  * Helper: Auto-reject pending online orders older than 10 minutes
  */
@@ -1258,6 +1282,7 @@ async function autoRejectExpiredOnlineOrders(filter = {}) {
       try {
         const { emitStoreOrderStatusUpdated } = require("../../services/socketService");
         emitStoreOrderStatusUpdated(ord.adminId, ord.orderNumber, "cancelled");
+        await emitInventorySyncForAdmin(ord.adminId, "order_timeout_restock");
       } catch (e) {}
     }
   } catch (err) {
@@ -2226,6 +2251,9 @@ exports.updateOrderStatus = async (req, res) => {
     try {
       const { emitStoreOrderStatusUpdated } = require("../../services/socketService");
       emitStoreOrderStatusUpdated(order.adminId, order.orderNumber, orderStatus);
+      if (orderStatus === "cancelled") {
+        await emitInventorySyncForAdmin(order.adminId, "admin_cancel_restock");
+      }
     } catch (sockErr) {
       console.warn("Socket status emit error:", sockErr.message);
     }
@@ -2362,10 +2390,11 @@ exports.cancelCustomerOrder = async (req, res) => {
 
     await order.save();
 
-    // Sockets notify admin
+    // Sockets notify admin & live inventory listeners
     try {
       const { emitStoreOrderStatusUpdated } = require("../../services/socketService");
       emitStoreOrderStatusUpdated(order.adminId, order.orderNumber, "cancelled");
+      await emitInventorySyncForAdmin(order.adminId, "customer_cancel_restock");
     } catch (e) {}
 
     res.status(200).json({
@@ -2421,6 +2450,7 @@ exports.timeoutCustomerOrder = async (req, res) => {
       try {
         const { emitStoreOrderStatusUpdated } = require("../../services/socketService");
         emitStoreOrderStatusUpdated(order.adminId, order.orderNumber, "cancelled");
+        await emitInventorySyncForAdmin(order.adminId, "order_timeout_restock");
       } catch (e) {}
 
       return res.status(200).json({

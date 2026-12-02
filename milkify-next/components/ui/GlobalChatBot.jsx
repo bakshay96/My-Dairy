@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   X,
   Send,
@@ -111,6 +112,7 @@ const INITIAL_MESSAGES = [
 ];
 
 export default function GlobalChatBot() {
+  const pathname = usePathname();
   const [isOpen, setIsOpen] = useState(false);
   const [activeView, setActiveView] = useState("chat"); // 'chat' | 'faq'
   const [selectedCategory, setSelectedCategory] = useState("all");
@@ -212,6 +214,11 @@ export default function GlobalChatBot() {
   const filteredFaqs = MOST_ASKED_QUESTIONS.filter(
     (faq) => selectedCategory === "all" || faq.category === selectedCategory
   );
+
+  // Only display Milkify AI • FAQ chatbot on the main landing page ("/")
+  if (pathname !== "/") {
+    return null;
+  }
 
   return (
     <>
