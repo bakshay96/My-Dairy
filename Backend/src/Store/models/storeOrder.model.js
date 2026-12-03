@@ -137,9 +137,30 @@ const storeOrderSchema = new mongoose.Schema(
     },
     paymentStatus: {
       type: String,
-      enum: ["pending", "paid", "failed", "refunded"],
+      enum: ["pending", "partial", "paid", "failed", "refunded"],
       default: "pending",
     },
+    paidAmount: {
+      type: Number,
+      default: undefined,
+    },
+    balanceDue: {
+      type: Number,
+      default: undefined,
+    },
+    dueDate: {
+      type: Date,
+      default: null,
+    },
+    paymentHistory: [
+      {
+        amount: { type: Number, required: true },
+        method: { type: String, default: "cash_counter" },
+        reference: { type: String, default: "" },
+        note: { type: String, default: "" },
+        recordedAt: { type: Date, default: Date.now },
+      },
+    ],
     razorpayOrderId: {
       type: String,
       default: null,
@@ -193,6 +214,22 @@ const storeOrderSchema = new mongoose.Schema(
       status: { type: String, enum: ["none", "pending", "processed", "failed"], default: "none" },
       refundedAt: { type: Date, default: null },
       reason: { type: String, default: "" },
+    },
+    creditNoteDetails: {
+      creditNoteNumber: { type: String, default: "" },
+      isReturned: { type: Boolean, default: false },
+      returnedAt: { type: Date, default: null },
+      refundMode: { type: String, default: "" },
+      totalReturnAmount: { type: Number, default: 0 },
+      reason: { type: String, default: "" },
+      returnedItems: [
+        {
+          productId: { type: mongoose.Schema.Types.ObjectId, ref: "StoreProduct" },
+          name: String,
+          quantity: Number,
+          amount: Number,
+        },
+      ],
     },
     deliveredAt: {
       type: Date,

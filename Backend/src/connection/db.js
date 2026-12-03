@@ -16,10 +16,13 @@ if (!mongo_url) {
 
 // Note: useNewUrlParser and useUnifiedTopology are no longer needed in Mongoose 8+
 const mongoOptions = {
-  serverSelectionTimeoutMS: 10000, // Increased timeout to 10s
+  serverSelectionTimeoutMS: 15000,
+  connectTimeoutMS: 15000,
   socketTimeoutMS: 45000,
-  maxPoolSize: 10,
-  minPoolSize: 2,
+  heartbeatFrequencyMS: 10000,
+  maxPoolSize: 15,
+  minPoolSize: 0,
+  family: 4,
 };
 
 const connection = mongoose

@@ -9,7 +9,7 @@
 
             const api = axios.create({
               baseURL,
-              timeout: 15000,
+              timeout: 30000,
               withCredentials: true,
               headers: {
                 "Content-Type": "application/json",
@@ -32,7 +32,20 @@
                 }
                 return response;
               },
-              (error) => {
+              async (error) => {
+                // Retry once for transient 503 / timeout / network drops on safe GET requests
+                const config = error.config;
+                if (
+                  config &&
+                  String(config.method || "").toLowerCase() === "get" &&
+                  !config._retriedOnce &&
+                  (error.response?.status === 503 || error.code === "ECONNABORTED" || !error.response)
+                ) {
+                  config._retriedOnce = true;
+                  await new Promise((resolve) => setTimeout(resolve, 600));
+                  return api.request(config);
+                }
+
                 if (error.response?.status === 402 && typeof window !== "undefined") {
                   if (window.location.pathname !== "/dashboard/subscription") {
                     window.location.href = "/dashboard/subscription";

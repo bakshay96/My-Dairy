@@ -9,7 +9,7 @@ const { _createTrialSubscription } = require("../MasterAdmin/masterAdmin.control
 const subscriptionGuard = async (req, res, next) => {
   try {
     const adminId = req.admin._id;
-    let sub = await SubscriptionModel.findOne({ adminId });
+    let sub = await SubscriptionModel.findOne({ adminId }).lean();
 
     // Auto-create trial if none exists (e.g. legacy accounts)
     if (!sub) {
