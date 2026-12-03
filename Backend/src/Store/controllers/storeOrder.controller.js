@@ -421,6 +421,12 @@ exports.placeCustomerOnlineOrder = async (req, res) => {
       },
       paymentMethod,
       paymentStatus: initialPaymentStatus,
+      paidAmount: initialPaymentStatus === "paid" ? grandTotal : 0,
+      balanceDue: initialPaymentStatus === "paid" ? 0 : grandTotal,
+      paymentHistory:
+        initialPaymentStatus === "paid"
+          ? [{ amount: grandTotal, method: paymentMethod, reference: orderNumber, note: "Initial online payment" }]
+          : [],
       razorpayOrderId: razorpayOrderData?.orderId || null,
       orderStatus: "placed",
       statusHistory: [{ status: "placed", note: initialStatusNote }],
@@ -510,11 +516,14 @@ exports.verifyOnlineOrderPayment = async (req, res) => {
       razorpay_order_id === "upi_confirmed" ||
       razorpay_order_id.startsWith("online_")
     ) {
+      const existingSim = await StoreOrderModel.findOne({ orderNumber }).select("grandTotal").lean();
       const updatedOrder = await StoreOrderModel.findOneAndUpdate(
         { orderNumber },
         {
           $set: {
             paymentStatus: "paid",
+            paidAmount: Number(existingSim?.grandTotal || 0),
+            balanceDue: 0,
             paymentMethod: "online",
             razorpayOrderId: razorpay_order_id,
             razorpayPaymentId: razorpay_payment_id || `pay_upi_${Date.now()}`,
@@ -522,6 +531,12 @@ exports.verifyOnlineOrderPayment = async (req, res) => {
             orderStatus: "confirmed",
           },
           $push: {
+            paymentHistory: {
+              amount: Number(existingSim?.grandTotal || 0),
+              method: "online",
+              reference: razorpay_payment_id || razorpay_order_id,
+              note: "Instant UPI / Online Payment Authorized",
+            },
             statusHistory: {
               status: "confirmed",
               note: "Payment authorized and verified (Instant UPI / Online Gateway).",
@@ -565,16 +580,25 @@ exports.verifyOnlineOrderPayment = async (req, res) => {
       await razorpay.payments.capture(razorpay_payment_id, rzpPayment.amount, rzpPayment.currency || "INR");
     }
 
+    const existingRzp = await StoreOrderModel.findOne({ orderNumber }).select("grandTotal").lean();
     const updatedOrder = await StoreOrderModel.findOneAndUpdate(
       { orderNumber },
       {
         $set: {
           paymentStatus: "paid",
+          paidAmount: Number(existingRzp?.grandTotal || 0),
+          balanceDue: 0,
           razorpayPaymentId: razorpay_payment_id,
           razorpaySignature: razorpay_signature,
           orderStatus: "confirmed",
         },
         $push: {
+          paymentHistory: {
+            amount: Number(existingRzp?.grandTotal || 0),
+            method: "razorpay",
+            reference: razorpay_payment_id,
+            note: "Razorpay Payment Confirmed",
+          },
           statusHistory: { status: "confirmed", note: "Online payment confirmed via Razorpay.", updatedAt: new Date() },
         },
       },
@@ -996,6 +1020,18 @@ exports.createPosCounterSale = async (req, res) => {
       },
       paymentMethod,
       paymentStatus,
+      paidAmount: isCredit ? 0 : grandTotal,
+      balanceDue: isCredit ? grandTotal : 0,
+      paymentHistory: isCredit
+        ? []
+        : [
+            {
+              amount: grandTotal,
+              method: paymentMethod,
+              reference: orderNumber,
+              note: isMilkAdjustment ? "Farmer Milk Cash Adjustment" : "Counter POS Sale Settled",
+            },
+          ],
       orderStatus: "delivered",
       deliveredAt: new Date(),
       statusHistory: [
@@ -1297,39 +1333,93 @@ if (!global.__storeOrderTimeoutInterval) {
   }, 60 * 1000);
 }
 
+function computeBillPaymentMetrics(doc) {
+  const grandTotal = Number(doc.grandTotal || 0);
+  const returnedAmount = Number(doc.creditNoteDetails?.totalReturnAmount || 0);
+  const netBillTotal = Math.max(0, grandTotal - returnedAmount);
+  const paidAmount =
+    doc.paidAmount !== undefined && doc.paidAmount !== null
+      ? Number(doc.paidAmount)
+      : doc.paymentStatus === "paid"
+      ? grandTotal
+      : 0;
+  const balanceDue =
+    doc.orderStatus === "cancelled"
+      ? 0
+      : Math.max(0, Number((netBillTotal - paidAmount).toFixed(2)));
+  return { grandTotal, returnedAmount, netBillTotal, paidAmount, balanceDue };
+}
+
 /**
- * Admin: Get All Bills & Records (with search & day filter)
+ * Admin: Get All Bills & Records (with search, date range, channel alias, payment status & Day-Book KPIs)
  */
 exports.getAdminBills = async (req, res) => {
   try {
     const adminId = req.admin._id || req.admin.id;
-    const { date, channel, status, search, paymentMethod, page = 1, limit = 50 } = req.query;
+    const {
+      date,
+      startDate,
+      endDate,
+      channel,
+      status,
+      paymentStatus,
+      search,
+      paymentMethod,
+      page = 1,
+      limit = 100,
+    } = req.query;
 
     // Auto-reject any expired online orders before fetching
     await autoRejectExpiredOnlineOrders({ adminId });
 
+    const normalizedChannel = channel === "pos" ? "pos_counter" : channel;
     const query = { adminId };
-    if (date) query.billDateStr = date;
-    if (channel && channel !== "all") query.orderChannel = channel;
+
+    if (startDate && endDate) {
+      query.billDateStr = { $gte: startDate, $lte: endDate };
+    } else if (startDate) {
+      query.billDateStr = { $gte: startDate };
+    } else if (endDate) {
+      query.billDateStr = { $lte: endDate };
+    } else if (date) {
+      query.billDateStr = date;
+    }
+
+    if (normalizedChannel && normalizedChannel !== "all") {
+      query.orderChannel = normalizedChannel;
+    }
     if (status && status !== "all") query.orderStatus = status;
     if (paymentMethod && paymentMethod !== "all") query.paymentMethod = paymentMethod;
+
+    if (paymentStatus && paymentStatus !== "all") {
+      if (paymentStatus === "returned") {
+        query["creditNoteDetails.isReturned"] = true;
+      } else {
+        query.paymentStatus = paymentStatus;
+      }
+    }
 
     if (search && search.trim()) {
       const term = search.trim();
       query.$or = [
         { orderNumber: { $regex: term, $options: "i" } },
+        { "creditNoteDetails.creditNoteNumber": { $regex: term, $options: "i" } },
         { "deliveryAddress.recipientName": { $regex: term, $options: "i" } },
         { "deliveryAddress.recipientPhone": { $regex: term, $options: "i" } },
+        { farmerMemberId: { $regex: term, $options: "i" } },
+        { farmerName: { $regex: term, $options: "i" } },
       ];
     }
 
-    const channelFilter = channel && channel !== "all" ? { orderChannel: channel } : {};
-    const dateFilter = date ? { billDateStr: date } : {};
+    const channelFilter =
+      normalizedChannel && normalizedChannel !== "all" ? { orderChannel: normalizedChannel } : {};
+    const dateFilter = query.billDateStr ? { billDateStr: query.billDateStr } : {};
     const baseCountFilter = { adminId, ...channelFilter, ...dateFilter };
 
     const skip = (Number(page) - 1) * Number(limit);
     const [
-      bills,
+      rawBills,
+      summaryDocs,
       total,
       allCount,
       placedCount,
@@ -1339,7 +1429,10 @@ exports.getAdminBills = async (req, res) => {
       deliveredCount,
       cancelledCount,
     ] = await Promise.all([
-      StoreOrderModel.find(query).sort({ createdAt: -1 }).skip(skip).limit(Number(limit)),
+      StoreOrderModel.find(query).sort({ createdAt: -1 }).skip(skip).limit(Number(limit)).lean(),
+      StoreOrderModel.find(query)
+        .select("grandTotal paidAmount balanceDue paymentStatus orderStatus taxDetails creditNoteDetails")
+        .lean(),
       StoreOrderModel.countDocuments(query),
       StoreOrderModel.countDocuments(baseCountFilter),
       StoreOrderModel.countDocuments({ ...baseCountFilter, orderStatus: "placed" }),
@@ -1350,9 +1443,42 @@ exports.getAdminBills = async (req, res) => {
       StoreOrderModel.countDocuments({ ...baseCountFilter, orderStatus: "cancelled" }),
     ]);
 
+    const summary = summaryDocs.reduce(
+      (acc, d) => {
+        const metrics = computeBillPaymentMetrics(d);
+        if (d.orderStatus !== "cancelled") {
+          acc.totalSales += metrics.grandTotal;
+          acc.collectedAmount += metrics.paidAmount;
+          acc.pendingAmount += metrics.balanceDue;
+          acc.totalGst += Number(d.taxDetails?.taxAmount || 0);
+        }
+        acc.returnedAmount += metrics.returnedAmount;
+        return acc;
+      },
+      {
+        totalBills: summaryDocs.length,
+        totalSales: 0,
+        collectedAmount: 0,
+        pendingAmount: 0,
+        totalGst: 0,
+        returnedAmount: 0,
+      }
+    );
+
+    const bills = rawBills.map((b) => {
+      const m = computeBillPaymentMetrics(b);
+      return {
+        ...b,
+        paidAmount: m.paidAmount,
+        balanceDue: m.balanceDue,
+        netBillTotal: m.netBillTotal,
+      };
+    });
+
     res.status(200).json({
       success: true,
       bills,
+      summary,
       total,
       page: Number(page),
       totalPages: Math.ceil(total / Number(limit)),
@@ -1368,6 +1494,416 @@ exports.getAdminBills = async (req, res) => {
     });
   } catch (error) {
     console.error("getAdminBills error:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * Admin (Payment-In): Record Full or Partial Payment on a Bill
+ * POST /api/store/admin/bills/:orderNumber/payment-in
+ */
+exports.recordBillPaymentIn = async (req, res) => {
+  try {
+    const adminId = req.admin._id || req.admin.id;
+    const { orderNumber } = req.params;
+    const { amount, method = "cash_counter", reference = "", note = "" } = req.body;
+
+    const payAmt = Number(amount);
+    if (!payAmt || payAmt <= 0 || isNaN(payAmt)) {
+      return res.status(400).json({ success: false, message: "Please enter a valid positive payment amount." });
+    }
+
+    const order = await StoreOrderModel.findOne({ orderNumber, adminId });
+    if (!order) {
+      return res.status(404).json({ success: false, message: "Bill not found." });
+    }
+    if (order.orderStatus === "cancelled") {
+      return res.status(400).json({ success: false, message: "Cannot record payment against a cancelled bill." });
+    }
+
+    const metrics = computeBillPaymentMetrics(order);
+    if (metrics.balanceDue <= 0) {
+      return res.status(400).json({ success: false, message: "This bill has zero pending balance due." });
+    }
+
+    const appliedAmt = Math.min(payAmt, metrics.balanceDue);
+    const nextPaid = Number((metrics.paidAmount + appliedAmt).toFixed(2));
+    const nextBalance = Math.max(0, Number((metrics.netBillTotal - nextPaid).toFixed(2)));
+
+    order.paidAmount = nextPaid;
+    order.balanceDue = nextBalance;
+    order.paymentStatus = nextBalance <= 0 ? "paid" : "partial";
+    order.paymentHistory = order.paymentHistory || [];
+    order.paymentHistory.push({
+      amount: appliedAmt,
+      method,
+      reference: reference || generateOrderNumber("RCP"),
+      note: note || (nextBalance <= 0 ? "Full balance settled (Payment-In)" : "Partial payment received"),
+      recordedAt: new Date(),
+    });
+    order.statusHistory.push({
+      status: order.orderStatus,
+      note: `Payment-In recorded: ₹${appliedAmt} via ${method}. Remaining due: ₹${nextBalance}.`,
+      updatedAt: new Date(),
+    });
+
+    await order.save();
+
+    res.status(200).json({
+      success: true,
+      message:
+        nextBalance <= 0
+          ? `Received ₹${appliedAmt}. Bill #${order.orderNumber} is now Paid in Full!`
+          : `Recorded ₹${appliedAmt} Payment-In. Remaining Udhaar balance: ₹${nextBalance}.`,
+      bill: order,
+    });
+  } catch (error) {
+    console.error("recordBillPaymentIn error:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * Admin (Sales Return / Credit Note): Issue Return & Auto-Restock Inventory
+ * POST /api/store/admin/bills/:orderNumber/sales-return
+ */
+exports.recordBillSalesReturn = async (req, res) => {
+  try {
+    const adminId = req.admin._id || req.admin.id;
+    const { orderNumber } = req.params;
+    const { items = [], reason = "Customer Sales Return", refundMode = "cash" } = req.body;
+
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ success: false, message: "Select at least one item quantity to return." });
+    }
+
+    const order = await StoreOrderModel.findOne({ orderNumber, adminId });
+    if (!order) {
+      return res.status(404).json({ success: false, message: "Bill not found." });
+    }
+    if (order.orderStatus === "cancelled") {
+      return res.status(400).json({ success: false, message: "Order is already cancelled." });
+    }
+
+    const previouslyReturnedByProd = {};
+    for (const ri of order.creditNoteDetails?.returnedItems || []) {
+      const pid = String(ri.productId);
+      previouslyReturnedByProd[pid] = (previouslyReturnedByProd[pid] || 0) + Number(ri.quantity || 0);
+    }
+
+    const returnedLineEntries = [];
+    let batchReturnValue = 0;
+
+    for (const reqItem of items) {
+      const reqQty = Number(reqItem.quantity || 0);
+      if (!reqQty || reqQty <= 0) continue;
+      const origItem = (order.items || []).find((i) => String(i.productId) === String(reqItem.productId));
+      if (!origItem) {
+        return res.status(400).json({ success: false, message: "Returned item does not match original bill." });
+      }
+      const alreadyQty = previouslyReturnedByProd[String(origItem.productId)] || 0;
+      const maxReturnable = Math.max(0, Number(origItem.quantity) - alreadyQty);
+      if (reqQty > maxReturnable) {
+        return res.status(400).json({
+          success: false,
+          message: `Cannot return ${reqQty} of '${origItem.name}'. Maximum returnable: ${maxReturnable}.`,
+        });
+      }
+
+      const unitPrice = Number(origItem.price || 0);
+      const lineAmount = Number((unitPrice * reqQty).toFixed(2));
+      batchReturnValue += lineAmount;
+      returnedLineEntries.push({
+        productId: origItem.productId,
+        name: origItem.name,
+        quantity: reqQty,
+        amount: lineAmount,
+      });
+    }
+
+    if (returnedLineEntries.length === 0) {
+      return res.status(400).json({ success: false, message: "Please specify valid positive quantities to return." });
+    }
+
+    // Include proportional GST & cap strictly within remaining bill value
+    const existingReturnTotal = Number(order.creditNoteDetails?.totalReturnAmount || 0);
+    const maxRemainingReturnable = Math.max(0, Number(order.grandTotal || 0) - existingReturnTotal);
+    const taxMultiplier =
+      order.taxDetails?.isTaxApplied && Number(order.subtotal) > 0
+        ? (Number(order.subtotal) + Number(order.taxDetails.taxAmount || 0)) / Number(order.subtotal)
+        : 1;
+    const finalBatchReturnAmt = Math.min(maxRemainingReturnable, Math.round(batchReturnValue * taxMultiplier));
+
+    // Auto-restock returned items in StoreProduct inventory
+    for (const entry of returnedLineEntries) {
+      await StoreProductModel.findByIdAndUpdate(entry.productId, {
+        $inc: { stockQuantity: entry.quantity },
+        $set: { isAvailable: true },
+      });
+    }
+
+    const creditNoteNumber =
+      order.creditNoteDetails?.creditNoteNumber || generateOrderNumber("CN");
+    const totalReturnedAll = Number((existingReturnTotal + finalBatchReturnAmt).toFixed(2));
+    const combinedReturnedItems = [
+      ...(order.creditNoteDetails?.returnedItems || []),
+      ...returnedLineEntries,
+    ];
+
+    const prevPaid =
+      order.paidAmount !== undefined && order.paidAmount !== null
+        ? Number(order.paidAmount)
+        : order.paymentStatus === "paid"
+        ? Number(order.grandTotal || 0)
+        : 0;
+    const netTotal = Math.max(0, Number(order.grandTotal || 0) - totalReturnedAll);
+    const nextBalance = Math.max(0, Number((netTotal - prevPaid).toFixed(2)));
+
+    order.creditNoteDetails = {
+      creditNoteNumber,
+      isReturned: true,
+      returnedAt: new Date(),
+      refundMode,
+      totalReturnAmount: totalReturnedAll,
+      reason,
+      returnedItems: combinedReturnedItems,
+    };
+    order.refundDetails = {
+      isRefunded: true,
+      refundId: creditNoteNumber,
+      amount: totalReturnedAll,
+      status: "processed",
+      refundedAt: new Date(),
+      reason: `Sales Return (${creditNoteNumber}): ${reason}`,
+    };
+    order.balanceDue = nextBalance;
+    if (netTotal === 0) {
+      order.paymentStatus = "refunded";
+    } else if (nextBalance <= 0) {
+      order.paymentStatus = "paid";
+    }
+    order.statusHistory.push({
+      status: order.orderStatus,
+      note: `Credit Note ${creditNoteNumber} issued for ₹${finalBatchReturnAmt} (${reason}). Inventory restocked.`,
+      updatedAt: new Date(),
+    });
+
+    await order.save();
+    await emitInventorySyncForAdmin(adminId, "sales_return_restock");
+
+    res.status(200).json({
+      success: true,
+      message: `Credit Note ${creditNoteNumber} issued (₹${finalBatchReturnAmt}) and stock restocked live!`,
+      bill: order,
+    });
+  } catch (error) {
+    console.error("recordBillSalesReturn error:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * Admin (Party Khata Directory): Aggregate all store customers & ledger balances in real time
+ * GET /api/store/admin/bills/parties
+ */
+exports.getPartyKhataDirectory = async (req, res) => {
+  try {
+    const adminId = req.admin._id || req.admin.id;
+    const { search = "" } = req.query;
+
+    const [orders, outletProfile] = await Promise.all([
+      StoreOrderModel.find({ adminId }).sort({ createdAt: -1 }).lean(),
+      StoreProfileModel.findOne({ adminId }).select("_id").lean(),
+    ]);
+
+    const customers = outletProfile
+      ? await StoreCustomerModel.find({ registeredOutlets: outletProfile._id })
+          .select("name mobile village email")
+          .lean()
+      : [];
+
+    const partyMap = new Map();
+
+    const getPartyKey = (rawPhone, rawName) => {
+      const cleanPhone = String(rawPhone || "").replace(/\D/g, "").slice(-10);
+      if (cleanPhone.length >= 8) return `phone:${cleanPhone}`;
+      const cleanName = String(rawName || "Walk-in Customer").trim().toLowerCase();
+      return `name:${cleanName || "walk-in customer"}`;
+    };
+
+    for (const c of customers) {
+      const cleanPhone = String(c.mobile || "").replace(/\D/g, "").slice(-10);
+      const key = getPartyKey(cleanPhone, c.name);
+      if (!partyMap.has(key)) {
+        partyMap.set(key, {
+          name: c.name || "Customer",
+          phone: cleanPhone,
+          village: c.village || "",
+          farmerMemberId: "",
+          billCount: 0,
+          totalBilled: 0,
+          totalPaid: 0,
+          totalDue: 0,
+          totalReturns: 0,
+          milkAdjustmentTotal: 0,
+          lastTransactionAt: null,
+        });
+      }
+    }
+
+    for (const d of orders) {
+      const rawPhone = d.deliveryAddress?.recipientPhone || d.farmerMobile || "";
+      const rawName = d.deliveryAddress?.recipientName || d.farmerName || "Walk-in Customer";
+      const cleanPhone = String(rawPhone).replace(/\D/g, "").slice(-10);
+      const key = getPartyKey(rawPhone, rawName);
+
+      if (!partyMap.has(key)) {
+        partyMap.set(key, {
+          name: rawName,
+          phone: cleanPhone || String(rawPhone).trim(),
+          village: d.deliveryAddress?.village || "",
+          farmerMemberId: d.farmerMemberId || "",
+          billCount: 0,
+          totalBilled: 0,
+          totalPaid: 0,
+          totalDue: 0,
+          totalReturns: 0,
+          milkAdjustmentTotal: 0,
+          lastTransactionAt: d.createdAt,
+        });
+      }
+
+      const entry = partyMap.get(key);
+      if (d.farmerMemberId && !entry.farmerMemberId) entry.farmerMemberId = d.farmerMemberId;
+      if (!entry.lastTransactionAt || new Date(d.createdAt) > new Date(entry.lastTransactionAt)) {
+        entry.lastTransactionAt = d.createdAt;
+      }
+
+      const m = computeBillPaymentMetrics(d);
+      entry.billCount += 1;
+      if (d.orderStatus !== "cancelled") {
+        entry.totalBilled += m.grandTotal;
+        entry.totalPaid += m.paidAmount;
+        entry.totalDue += m.balanceDue;
+        entry.totalReturns += m.returnedAmount;
+        if (d.paymentMethod === "farmer_milk_bill") {
+          entry.milkAdjustmentTotal += m.grandTotal;
+        }
+      }
+    }
+
+    let parties = [...partyMap.values()];
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      parties = parties.filter(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          (p.phone && p.phone.toLowerCase().includes(q)) ||
+          (p.farmerMemberId && p.farmerMemberId.toLowerCase().includes(q))
+      );
+    }
+
+    parties.sort((a, b) => {
+      if ((b.totalDue > 0) !== (a.totalDue > 0)) return b.totalDue > 0 ? 1 : -1;
+      if (b.totalDue !== a.totalDue) return b.totalDue - a.totalDue;
+      return new Date(b.lastTransactionAt || 0) - new Date(a.lastTransactionAt || 0);
+    });
+
+    res.status(200).json({
+      success: true,
+      count: parties.length,
+      parties,
+    });
+  } catch (error) {
+    console.error("getPartyKhataDirectory error:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * Admin (Party Khata Ledger): Customer Bill Timeline & Balance Summary
+ * GET /api/store/admin/bills/party-ledger?phone=...&name=...
+ */
+exports.getPartyLedger = async (req, res) => {
+  try {
+    const adminId = req.admin._id || req.admin.id;
+    const { phone = "", name = "" } = req.query;
+
+    const rawPhone = String(phone).trim();
+    const cleanPhone = rawPhone.replace(/\D/g, "").slice(-10);
+    const cleanName = String(name).trim();
+
+    if (!cleanPhone && !rawPhone && !cleanName) {
+      return res.status(400).json({ success: false, message: "Phone or party name is required." });
+    }
+
+    const orClauses = [];
+    if (cleanPhone.length >= 6) {
+      orClauses.push({ "deliveryAddress.recipientPhone": { $regex: escapeRegex(cleanPhone), $options: "i" } });
+      orClauses.push({ farmerMobile: { $regex: escapeRegex(cleanPhone), $options: "i" } });
+    } else if (rawPhone) {
+      orClauses.push({ "deliveryAddress.recipientPhone": { $regex: escapeRegex(rawPhone), $options: "i" } });
+    }
+    if (cleanName) {
+      orClauses.push({
+        "deliveryAddress.recipientName": { $regex: new RegExp(`^${escapeRegex(cleanName)}$`, "i") },
+      });
+      orClauses.push({
+        farmerName: { $regex: new RegExp(`^${escapeRegex(cleanName)}$`, "i") },
+      });
+    }
+
+    const docs = await StoreOrderModel.find({ adminId, $or: orClauses })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+
+    const summary = docs.reduce(
+      (acc, d) => {
+        const m = computeBillPaymentMetrics(d);
+        if (d.orderStatus !== "cancelled") {
+          acc.totalBilled += m.grandTotal;
+          acc.totalPaid += m.paidAmount;
+          acc.totalDue += m.balanceDue;
+          acc.totalReturns += m.returnedAmount;
+          if (d.paymentMethod === "farmer_milk_bill") {
+            acc.milkAdjustmentTotal += m.grandTotal;
+          }
+        }
+        return acc;
+      },
+      {
+        billCount: docs.length,
+        totalBilled: 0,
+        totalPaid: 0,
+        totalDue: 0,
+        totalReturns: 0,
+        milkAdjustmentTotal: 0,
+      }
+    );
+
+    const transactions = docs.map((d) => {
+      const m = computeBillPaymentMetrics(d);
+      return {
+        ...d,
+        paidAmount: m.paidAmount,
+        balanceDue: m.balanceDue,
+        netBillTotal: m.netBillTotal,
+      };
+    });
+
+    res.status(200).json({
+      success: true,
+      party: {
+        name: docs[0]?.deliveryAddress?.recipientName || cleanName || "Customer",
+        phone: docs[0]?.deliveryAddress?.recipientPhone || cleanPhone || "",
+        farmerMemberId: docs.find((d) => d.farmerMemberId)?.farmerMemberId || "",
+      },
+      summary,
+      transactions,
+    });
+  } catch (error) {
+    console.error("getPartyLedger error:", error);
     res.status(500).json({ success: false, message: error.message });
   }
 };
@@ -1409,6 +1945,251 @@ exports.getPrintableBillHtml = async (req, res) => {
     const taxRate = Number(order.taxDetails?.taxRate || 0);
     const totalTax = Number(order.taxDetails?.taxAmount || 0).toFixed(2);
     const taxableValue = Math.max(0, Number(order.subtotal || 0) - Number(order.discountAmount || 0)).toFixed(2);
+
+    // ── Milkify A4 Tax Invoice / Credit Note Format (?format=a4) ─────────────
+    // Keeps existing default 80mm thermal roll print below 100% untouched!
+    if (String(req.query.format || "").toLowerCase() === "a4") {
+      const metrics = computeBillPaymentMetrics(order);
+      const cgstAmt = Number(order.taxDetails?.cgst || (isTaxApplied ? Number(totalTax) / 2 : 0)).toFixed(2);
+      const sgstAmt = Number(order.taxDetails?.sgst || (isTaxApplied ? Number(totalTax) / 2 : 0)).toFixed(2);
+      const docTitle = order.creditNoteDetails?.isReturned
+        ? "TAX INVOICE / CREDIT NOTE"
+        : isTaxApplied
+        ? "TAX INVOICE"
+        : "BILL OF SUPPLY / RECEIPT";
+      const statusBadgeColor =
+        metrics.balanceDue > 0
+          ? "#d97706"
+          : order.paymentStatus === "refunded"
+          ? "#dc2626"
+          : "#16a34a";
+      const statusBadgeText =
+        order.orderStatus === "cancelled"
+          ? "CANCELLED"
+          : order.creditNoteDetails?.isReturned && metrics.netBillTotal === 0
+          ? "RETURNED / REFUNDED"
+          : metrics.balanceDue > 0
+          ? `BALANCE DUE: ₹${metrics.balanceDue.toFixed(2)}`
+          : "PAID IN FULL";
+
+      const a4ItemsRows = (order.items || [])
+        .map((it, idx) => {
+          const mrpVal = Number(it.mrp || it.price || 0);
+          const unitPrice = Number(it.price || 0);
+          const savings = mrpVal > unitPrice ? (mrpVal - unitPrice) * Number(it.quantity || 1) : 0;
+          return `
+            <tr>
+              <td style="text-align:center;">${idx + 1}</td>
+              <td>
+                <div style="font-weight:700;color:#0f172a;">${it.name}</div>
+                <div style="font-size:11px;color:#64748b;">${it.packageSize || it.unit || ""}</div>
+              </td>
+              <td style="text-align:center;font-weight:600;">${it.quantity} ${it.unit || ""}</td>
+              <td style="text-align:right;">₹${unitPrice.toFixed(2)}</td>
+              <td style="text-align:right;color:#059669;">${savings > 0 ? `₹${savings.toFixed(2)}` : "—"}</td>
+              <td style="text-align:right;font-weight:700;">₹${Number(it.totalItemAmount || 0).toFixed(2)}</td>
+            </tr>
+          `;
+        })
+        .join("");
+
+      const returnSectionHtml = order.creditNoteDetails?.isReturned
+        ? `
+        <div style="margin-top:14px;padding:12px 14px;border:1.5px dashed #ef4444;border-radius:8px;background:#fef2f2;">
+          <div style="font-weight:800;color:#b91c1c;font-size:12px;margin-bottom:6px;">
+            CREDIT NOTE #${order.creditNoteDetails.creditNoteNumber} • Issued ${
+            order.creditNoteDetails.returnedAt
+              ? new Date(order.creditNoteDetails.returnedAt).toLocaleDateString("en-IN")
+              : ""
+          } (${order.creditNoteDetails.reason || "Sales Return"})
+          </div>
+          <div style="font-size:11.5px;color:#7f1d1d;">
+            Returned Items: ${(order.creditNoteDetails.returnedItems || [])
+              .map((ri) => `${ri.name} × ${ri.quantity} (₹${Number(ri.amount || 0).toFixed(2)})`)
+              .join(", ")}
+            &nbsp;|&nbsp;<strong>Total Credit Value: ₹${Number(order.creditNoteDetails.totalReturnAmount || 0).toFixed(2)}</strong>
+          </div>
+        </div>`
+        : "";
+
+      const paymentHistoryHtml =
+        Array.isArray(order.paymentHistory) && order.paymentHistory.length > 0
+          ? `
+        <div style="margin-top:14px;">
+          <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:#475569;margin-bottom:4px;">Payment-In / Settlement History</div>
+          <table style="width:100%;border-collapse:collapse;font-size:11px;">
+            <thead>
+              <tr style="background:#f8fafc;color:#475569;">
+                <th style="padding:6px 8px;text-align:left;border:1px solid #e2e8f0;">Date</th>
+                <th style="padding:6px 8px;text-align:left;border:1px solid #e2e8f0;">Mode</th>
+                <th style="padding:6px 8px;text-align:left;border:1px solid #e2e8f0;">Ref / Receipt #</th>
+                <th style="padding:6px 8px;text-align:left;border:1px solid #e2e8f0;">Note</th>
+                <th style="padding:6px 8px;text-align:right;border:1px solid #e2e8f0;">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${order.paymentHistory
+                .map(
+                  (ph) => `
+                <tr>
+                  <td style="padding:5px 8px;border:1px solid #e2e8f0;">${new Date(ph.recordedAt || order.createdAt).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })}</td>
+                  <td style="padding:5px 8px;border:1px solid #e2e8f0;text-transform:uppercase;font-weight:600;">${String(ph.method || "").replace(/_/g, " ")}</td>
+                  <td style="padding:5px 8px;border:1px solid #e2e8f0;font-family:monospace;">${ph.reference || "—"}</td>
+                  <td style="padding:5px 8px;border:1px solid #e2e8f0;">${ph.note || "Payment received"}</td>
+                  <td style="padding:5px 8px;border:1px solid #e2e8f0;text-align:right;font-weight:700;color:#059669;">₹${Number(ph.amount || 0).toFixed(2)}</td>
+                </tr>`
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>`
+          : "";
+
+      const a4Html = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>${docTitle} - ${order.orderNumber}</title>
+  <style>
+    @page { size: A4; margin: 12mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body { font-family: "Segoe UI", Roboto, Arial, sans-serif; margin: 0; padding: 20px; background: #f1f5f9; color: #0f172a; }
+    .toolbar { max-width: 210mm; margin: 0 auto 14px auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .btn { border: none; border-radius: 8px; padding: 8px 16px; font-weight: 700; font-size: 12px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+    .btn-primary { background: #16a34a; color: #fff; }
+    .btn-secondary { background: #0284c7; color: #fff; }
+    .btn-ghost { background: #e2e8f0; color: #0f172a; }
+    .sheet { max-width: 210mm; min-height: 270mm; margin: 0 auto; background: #fff; padding: 14mm; border: 1px solid #cbd5e1; border-radius: 4px; box-shadow: 0 8px 30px rgba(15,23,42,0.08); }
+    .items-tbl { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 12px; }
+    .items-tbl th { background: #0f172a; color: #fff; padding: 8px 10px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; }
+    .items-tbl td { padding: 8px 10px; border-bottom: 1px solid #e2e8f0; }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .toolbar { display: none !important; }
+      .sheet { box-shadow: none; border: none; padding: 0; min-height: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <span style="font-weight:800;font-size:13px;">Milkify A4 Tax Invoice • #${order.orderNumber}</span>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button onclick="window.print()" class="btn btn-primary">🖨️ Print / Save A4 PDF</button>
+      <a href="/api/store/public/bill/${order.orderNumber}/print?autoprint=1" class="btn btn-secondary">🧾 Switch to 80mm Thermal Slip</a>
+      <button onclick="window.close()" class="btn btn-ghost">✖ Close</button>
+    </div>
+  </div>
+  <div class="sheet">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:12px;">
+      <div>
+        <div style="font-size:22px;font-weight:900;letter-spacing:0.5px;color:#0f172a;">${storeName}</div>
+        <div style="font-size:12px;color:#475569;margin-top:2px;">${storeAddress}</div>
+        ${storePhone ? `<div style="font-size:12px;color:#475569;">Phone: ${storePhone}${storeEmail ? ` &nbsp;|&nbsp; Email: ${storeEmail}` : ""}</div>` : ""}
+        ${storeGst ? `<div style="font-size:12px;font-weight:800;color:#059669;margin-top:3px;">GSTIN: ${storeGst}</div>` : ""}
+      </div>
+      <div style="text-align:right;">
+        <div style="font-size:16px;font-weight:900;color:#059669;letter-spacing:0.6px;">${docTitle}</div>
+        <div style="margin-top:6px;display:inline-block;padding:4px 10px;border-radius:6px;border:1.5px solid ${statusBadgeColor};color:${statusBadgeColor};font-weight:900;font-size:11px;">
+          ${statusBadgeText}
+        </div>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;font-size:12px;">
+      <div>
+        <div style="font-size:10px;font-weight:800;text-transform:uppercase;color:#64748b;margin-bottom:4px;">Bill To (Party Details)</div>
+        <div style="font-weight:800;font-size:14px;color:#0f172a;">${customerName}</div>
+        ${customerPhone ? `<div style="color:#334155;">Mobile: ${customerPhone}</div>` : ""}
+        ${customerVillage ? `<div style="color:#334155;">Address / Village: ${customerVillage}</div>` : ""}
+        ${order.farmerMemberId ? `<div style="color:#0369a1;font-weight:700;margin-top:2px;">Farmer Member ID: ${order.farmerMemberId}</div>` : ""}
+      </div>
+      <div style="text-align:right;">
+        <div style="font-size:10px;font-weight:800;text-transform:uppercase;color:#64748b;margin-bottom:4px;">Invoice Metadata</div>
+        <div>Invoice No: <strong style="font-family:monospace;">${order.orderNumber}</strong></div>
+        <div>Date &amp; Time: <strong>${dateFormatted}</strong></div>
+        <div>Channel: <strong>${channelLabel}</strong></div>
+        <div>Payment Mode: <strong style="text-transform:uppercase;">${String(order.paymentMethod || "").replace(/_/g, " ")}</strong></div>
+      </div>
+    </div>
+
+    <table class="items-tbl">
+      <thead>
+        <tr>
+          <th style="width:40px;text-align:center;">#</th>
+          <th style="text-align:left;">Item &amp; Description</th>
+          <th style="width:85px;text-align:center;">Qty</th>
+          <th style="width:95px;text-align:right;">Rate/Unit</th>
+          <th style="width:95px;text-align:right;">Savings</th>
+          <th style="width:105px;text-align:right;">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${a4ItemsRows}
+      </tbody>
+    </table>
+
+    ${returnSectionHtml}
+
+    <div style="display:grid;grid-template-columns:1.1fr 0.9fr;gap:20px;margin-top:18px;align-items:start;">
+      <div style="border:1px solid #e2e8f0;border-radius:8px;padding:12px;font-size:11.5px;">
+        <div style="font-weight:800;text-transform:uppercase;font-size:10px;color:#475569;margin-bottom:6px;">Tax &amp; GST Summary</div>
+        ${
+          isTaxApplied
+            ? `
+          <table style="width:100%;border-collapse:collapse;font-size:11px;">
+            <tr style="border-bottom:1px solid #e2e8f0;color:#64748b;">
+              <th style="text-align:left;padding:4px 0;">Taxable Val</th>
+              <th style="text-align:right;padding:4px 0;">CGST (${(taxRate / 2).toFixed(1)}%)</th>
+              <th style="text-align:right;padding:4px 0;">SGST (${(taxRate / 2).toFixed(1)}%)</th>
+              <th style="text-align:right;padding:4px 0;">Total Tax</th>
+            </tr>
+            <tr>
+              <td style="padding:5px 0;font-weight:700;">₹${taxableValue}</td>
+              <td style="text-align:right;padding:5px 0;">₹${cgstAmt}</td>
+              <td style="text-align:right;padding:5px 0;">₹${sgstAmt}</td>
+              <td style="text-align:right;padding:5px 0;font-weight:700;">₹${totalTax}</td>
+            </tr>
+          </table>`
+            : `<div style="color:#64748b;">Non-GST Bill of Supply / Agricultural &amp; Dairy Direct Sale.</div>`
+        }
+        <div style="margin-top:10px;padding-top:8px;border-top:1px dashed #cbd5e1;font-size:10.5px;color:#475569;">
+          <strong>Terms &amp; Conditions:</strong> Goods once sold in open cold-chain containers will be accepted for return only on the same billing day with original receipt.
+        </div>
+      </div>
+
+      <div style="border:1px solid #cbd5e1;border-radius:8px;padding:12px;background:#f8fafc;font-size:12px;">
+        <div style="display:flex;justify-content:space-between;padding:4px 0;"><span>Sub Total</span><strong>₹${Number(order.subtotal || 0).toFixed(2)}</strong></div>
+        ${order.discountAmount > 0 ? `<div style="display:flex;justify-content:space-between;padding:4px 0;color:#dc2626;"><span>Discount</span><strong>-₹${Number(order.discountAmount).toFixed(2)}</strong></div>` : ""}
+        ${order.deliveryFee > 0 ? `<div style="display:flex;justify-content:space-between;padding:4px 0;"><span>Delivery</span><strong>+₹${Number(order.deliveryFee).toFixed(2)}</strong></div>` : ""}
+        ${isTaxApplied ? `<div style="display:flex;justify-content:space-between;padding:4px 0;"><span>GST (${taxRate}%)</span><strong>+₹${totalTax}</strong></div>` : ""}
+        <div style="display:flex;justify-content:space-between;padding:8px 0;border-top:2px solid #0f172a;margin-top:4px;font-size:15px;font-weight:900;">
+          <span>Grand Total</span><span>₹${metrics.grandTotal.toFixed(2)}</span>
+        </div>
+        ${metrics.returnedAmount > 0 ? `<div style="display:flex;justify-content:space-between;padding:3px 0;color:#dc2626;"><span>Credit Note Return</span><strong>-₹${metrics.returnedAmount.toFixed(2)}</strong></div>` : ""}
+        <div style="display:flex;justify-content:space-between;padding:3px 0;color:#059669;"><span>Amount Received</span><strong>₹${metrics.paidAmount.toFixed(2)}</strong></div>
+        <div style="display:flex;justify-content:space-between;padding:4px 0;border-top:1px dashed #cbd5e1;font-weight:800;color:${metrics.balanceDue > 0 ? "#d97706" : "#0f172a"};">
+          <span>Balance Due (Udhaar)</span><span>₹${metrics.balanceDue.toFixed(2)}</span>
+        </div>
+      </div>
+    </div>
+
+    ${paymentHistoryHtml}
+
+    <div style="margin-top:36px;display:flex;justify-content:space-between;align-items:flex-end;border-top:1px solid #e2e8f0;padding-top:12px;font-size:11px;color:#475569;">
+      <div>Computer Generated Tax Invoice • Powered by Milkify</div>
+      <div style="text-align:right;">
+        <div style="height:28px;"></div>
+        <div style="border-top:1px solid #0f172a;padding-top:4px;font-weight:700;color:#0f172a;">For ${storeName} (Authorized Signatory)</div>
+      </div>
+    </div>
+  </div>
+  ${req.query.autoprint === "1" ? `<script>window.addEventListener("load", () => setTimeout(() => window.print(), 250));</script>` : ""}
+</body>
+</html>`;
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      return res.send(a4Html);
+    }
 
     const itemsRows = (order.items || [])
       .map(

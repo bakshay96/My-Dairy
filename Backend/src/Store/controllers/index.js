@@ -4,6 +4,7 @@ const orderController = require("./storeOrder.controller");
 const masterController = require("./storeMaster.controller");
 const couponController = require("./storeCoupon.controller");
 const customerController = require("./storeCustomer.controller");
+const accountingController = require("./storeAccounting.controller");
 
 module.exports = {
   ...profileController,
@@ -12,4 +13,5 @@ module.exports = {
   ...masterController,
   ...couponController,
   ...customerController,
+  ...accountingController,
 };

@@ -44,8 +44,8 @@ const authMiddleware = async (req, res, next) => {
             });
         }
 
-        // Find admin and attach to request
-        const admin = await AdminModel.findById(decoded.id).select('-password');
+        // Find admin and attach to request (.lean() avoids unnecessary Mongoose doc hydration on every API hit)
+        const admin = await AdminModel.findById(decoded.id).select('-password').lean();
         
         if (!admin) {
             return res.status(401).json({ 
@@ -67,7 +67,7 @@ const authMiddleware = async (req, res, next) => {
         req.tokenExp = decoded.exp ? decoded.exp * 1000 : null;
         next();
     } catch (err) {
-        // Handle specific JWT errors
+        // Handle specific JWT errors as 401
         if (err.name === 'TokenExpiredError') {
             return res.status(401).json({ 
                 success: false,
@@ -75,16 +75,18 @@ const authMiddleware = async (req, res, next) => {
             });
         }
         
-        if (err.name === 'JsonWebTokenError') {
+        if (err.name === 'JsonWebTokenError' || err.name === 'NotBeforeError') {
             return res.status(401).json({ 
                 success: false,
                 msg: 'Invalid token' 
             });
         }
 
-        res.status(401).json({ 
+        // Transient database / network errors must NOT invalidate the user's JWT session
+        console.error('[AuthMiddleware] Transient error during admin verification:', err.message);
+        return res.status(503).json({
             success: false,
-            msg: 'Token is not valid' 
+            msg: 'Database connection temporarily unavailable. Please retry.'
         });
     }
 };

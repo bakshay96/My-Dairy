@@ -28,6 +28,10 @@ const {
   trackPublicOrder,
   getStoreAnalytics,
   getAdminBills,
+  recordBillPaymentIn,
+  recordBillSalesReturn,
+  getPartyKhataDirectory,
+  getPartyLedger,
   getPrintableBillHtml,
   getPrintableBillPdf,
   cancelCustomerOrder,
@@ -55,6 +59,21 @@ const {
   // Master Admin
   getMasterStoreNetworkStats,
   toggleMasterOutletStatus,
+
+  // Store Accounting: Expenses, Supplier Purchases, Estimates & Inventory Valuation
+  getAdminExpenses,
+  createAdminExpense,
+  deleteAdminExpense,
+  getAdminPurchases,
+  createAdminPurchase,
+  recordPurchasePaymentOut,
+  getVendorKhataDirectory,
+  getVendorLedger,
+  getAdminEstimates,
+  createAdminEstimate,
+  convertEstimateToBill,
+  getPrintableEstimateHtml,
+  getInventoryValuationAnalytics,
 } = require("../controllers");
 
 const authMiddleware = require("../../middleware/authMiddleware");
@@ -77,6 +96,7 @@ storeRouter.post("/public/coupon/validate", validateCouponCode);
 storeRouter.get("/public/bill/:orderNumber/print", getPrintableBillHtml);
 storeRouter.get("/public/bill/:orderNumber/pdf", getPrintableBillPdf);
 storeRouter.get("/public/bill/:orderNumber/download", getPrintableBillPdf);
+storeRouter.get("/public/estimate/:estimateNumber/print", getPrintableEstimateHtml);
 
 // ─── PUBLIC STORE CUSTOMER AUTH & PROFILE (Saved Addresses & Purchase History) ─
 storeRouter.post("/public/customer/register", registerCustomer);
@@ -112,7 +132,27 @@ storeRouter.get("/admin/farmer-milk-balance", authMiddleware, subscriptionGuard,
 storeRouter.get("/admin/orders", authMiddleware, subscriptionGuard, getAdminOrders);
 storeRouter.patch("/admin/orders/:id/status", authMiddleware, subscriptionGuard, updateOrderStatus);
 storeRouter.get("/admin/analytics", authMiddleware, subscriptionGuard, getStoreAnalytics);
+storeRouter.get("/admin/analytics/valuation", authMiddleware, subscriptionGuard, getInventoryValuationAnalytics);
 storeRouter.get("/admin/bills", authMiddleware, subscriptionGuard, getAdminBills);
+storeRouter.get("/admin/bills/parties", authMiddleware, subscriptionGuard, getPartyKhataDirectory);
+storeRouter.get("/admin/bills/party-ledger", authMiddleware, subscriptionGuard, getPartyLedger);
+storeRouter.post("/admin/bills/:orderNumber/payment-in", authMiddleware, subscriptionGuard, recordBillPaymentIn);
+storeRouter.post("/admin/bills/:orderNumber/sales-return", authMiddleware, subscriptionGuard, recordBillSalesReturn);
+
+// ─── EXPENSE BOOK, SUPPLIER PURCHASES & ESTIMATES (MILKIFY ACCOUNTING) ───────
+storeRouter.get("/admin/expenses", authMiddleware, subscriptionGuard, getAdminExpenses);
+storeRouter.post("/admin/expenses", authMiddleware, subscriptionGuard, createAdminExpense);
+storeRouter.delete("/admin/expenses/:id", authMiddleware, subscriptionGuard, deleteAdminExpense);
+
+storeRouter.get("/admin/purchases", authMiddleware, subscriptionGuard, getAdminPurchases);
+storeRouter.post("/admin/purchases", authMiddleware, subscriptionGuard, createAdminPurchase);
+storeRouter.get("/admin/purchases/vendors", authMiddleware, subscriptionGuard, getVendorKhataDirectory);
+storeRouter.get("/admin/purchases/vendor-ledger", authMiddleware, subscriptionGuard, getVendorLedger);
+storeRouter.post("/admin/purchases/:purchaseNumber/payment-out", authMiddleware, subscriptionGuard, recordPurchasePaymentOut);
+
+storeRouter.get("/admin/estimates", authMiddleware, subscriptionGuard, getAdminEstimates);
+storeRouter.post("/admin/estimates", authMiddleware, subscriptionGuard, createAdminEstimate);
+storeRouter.post("/admin/estimates/:id/convert-to-bill", authMiddleware, subscriptionGuard, convertEstimateToBill);
 
 storeRouter.get("/admin/coupons", authMiddleware, subscriptionGuard, getAdminCoupons);
 storeRouter.post("/admin/coupons", authMiddleware, subscriptionGuard, createAdminCoupon);

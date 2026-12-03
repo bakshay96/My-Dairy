@@ -9,6 +9,7 @@ import Brand from "@/components/ui/Brand";
 import ThemeToggle from "@/components/ui/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import CinematicCanvas from "@/components/ui/CinematicCanvas";
+import MilkifyMediaGallery from "@/components/landing/MilkifyMediaGallery";
 import {
   Droplet,
   Calculator,
@@ -662,6 +663,9 @@ export default function LandingPage() {
                 {link.label}
               </a>
             ))}
+            <Link href="/gallery" className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${isScrolled ? "hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300" : "hover:bg-white/10 text-emerald-300"}`}>
+              <span>Gallery</span>
+            </Link>
             <Link href="/version" className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${isScrolled ? "hover:bg-amber-50 dark:hover:bg-amber-950/40 text-amber-600 dark:text-amber-400" : "hover:bg-white/10 text-amber-300"}`}>
               <Sparkles className="h-3.5 w-3.5" />
               <span>v2.5.0</span>
@@ -705,6 +709,7 @@ export default function LandingPage() {
         {/* Full-bleed Edge-to-Edge Responsive HTML5 Cinematic Video */}
         <video
           ref={videoRef}
+          src="/videos/Milkify_Uplifting_Dairy_Digitally.mp4"
           autoPlay
           loop
           muted={cinematicMuted}
@@ -981,6 +986,9 @@ export default function LandingPage() {
           </motion.div>
         </div>
       </section>
+
+      {/* ── DEDICATED INTERACTIVE VIDEO & PHOTO GALLERY SHOWCASE ───────── */}
+      <MilkifyMediaGallery />
 
       {/* ── OUR SERVICES: RURAL E-COMMERCE & BEYOND DAIRY PLATFORM ────── */}
       <section id="services" className="py-12 sm:py-16 relative overflow-hidden bg-white/70 dark:bg-slate-900/50 border-t border-slate-200/80 dark:border-slate-800/60">

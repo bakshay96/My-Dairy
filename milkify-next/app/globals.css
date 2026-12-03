@@ -72,10 +72,32 @@
   }
   body {
     @apply bg-background text-foreground;
+    caret-color: transparent;
     background-image:
       radial-gradient(circle at 0% 0%, rgba(59, 130, 246, 0.09), transparent 42%),
       radial-gradient(circle at 100% 0%, rgba(16, 185, 129, 0.08), transparent 36%);
     min-height: 100vh;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="button"]):not([type="submit"]),
+  textarea,
+  [contenteditable="true"] {
+    caret-color: currentColor;
+    cursor: text;
+    user-select: text;
+  }
+
+  button,
+  [role="button"],
+  a[href],
+  select {
+    cursor: pointer;
+    user-select: none;
+  }
+
+  button:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
   }
 
   input,
