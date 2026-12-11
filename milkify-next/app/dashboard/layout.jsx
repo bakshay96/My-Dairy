@@ -11,6 +11,7 @@ import ThemeToggle from "@/components/ui/ThemeToggle";
 import SessionTimer from "@/components/ui/SessionTimer";
 import AlertBanner, { useLiveAlertCount, useLiveTicketCount, AlertDot } from "@/components/ui/AlertBanner";
 import ErrorBoundary from "@/components/ui/ErrorBoundary";
+import MilkifyLiveWalkthrough from "@/components/ui/MilkifyLiveWalkthrough";
 import { useEffect } from "react";
 import api from "@/lib/api";
 import { toast } from "@/lib/toast";
@@ -530,7 +531,8 @@ export default function DashboardLayout({ children }) {
 
         {/* Main Content scrollable area */}
         <main className="flex-1 overflow-y-auto bg-transparent p-4 md:p-6 lg:p-8">
-          <div className="mx-auto max-w-6xl mb-3 flex justify-end">
+          <div className="mx-auto max-w-6xl mb-3 flex flex-wrap items-center justify-between gap-2">
+            <MilkifyLiveWalkthrough tourType="admin" />
             <SessionTimer />
           </div>
           <div className="mx-auto max-w-6xl">

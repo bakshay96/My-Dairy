@@ -1,0 +1,236 @@
+/**
+ * Authoritative Milkify Product & Ecosystem Knowledge Corpus.
+ * Every chunk has a stable `chunkId`, module taxonomy, access scope (`public` | `admin` | `store`),
+ * deep-link `routeHref`, keywords for hybrid BM25+vector retrieval, and rich factual specification.
+ */
+const MILKIFY_KNOWLEDGE_CORPUS = [
+  {
+    chunkId: "milkify-overview-core",
+    module: "platform",
+    scope: "public",
+    title: "What is Milkify Dairy Cloud Platform (v2.5.0)",
+    routeHref: "/",
+    keywords: ["milkify", "overview", "dairy", "saas", "platform", "features", "village", "cooperative"],
+    content:
+      "Milkify (v2.5.0) is an end-to-end rural dairy management and hyperlocal commerce SaaS platform built for Indian dairy collection centers, milk societies, chilling hubs, and dairy-agro retail stores. It unifies: (1) Morning & evening shift milk intake with automated Fat/SNF/CLR rate calculation, (2) Cooperative 10-day cycle farmer billing with Marathi Devanagari PDF statements and zero-collection alerts, (3) Branded public storefronts (/store/[slug]) with 15 km GPS geofencing and Razorpay 10-minute checkout timers, (4) Walk-in POS billing with 80mm thermal slips and A4 GST invoices, and (5) Complete Milkify Accounting (Customer Khata Udhaar, Expense Book Payment-Out, Supplier Purchase Bills, Proforma Estimates/Delivery Challans, and Inventory Valuation).",
+  },
+  {
+    chunkId: "milkify-daily-intake-workflow",
+    module: "dairy_intake",
+    scope: "public",
+    title: "Daily Milk Intake Recording & Keyboard-First Speed",
+    routeHref: "/dashboard/add-milk",
+    keywords: ["milk", "intake", "morning", "evening", "shift", "fat", "snf", "clr", "degree", "liters", "4 seconds"],
+    content:
+      "During rush hours (6:00 AM - 8:30 AM and 5:30 PM - 7:30 PM), Milkify lets dairy operators record milk collection in under 4 seconds per farmer via keyboard-first numpad flow: (1) Enter farmer Member ID or mobile and press Enter, (2) Enter milk quantity in liters and press Tab, (3) Enter Fat % and SNF % or CLR degree, (4) Milkify computes the exact Fat rate and total amount live using the society rate matrix, (5) Press Enter to save and auto-print an 80mm/58mm thermal slip. Supports Cow, Buffalo, Goat, and Sheep milk with morning and evening shifts.",
+  },
+  {
+    chunkId: "milkify-rate-chart-formulas",
+    module: "rate_chart",
+    scope: "public",
+    title: "Dynamic Cow & Buffalo Milk Rate Matrix Formulas",
+    routeHref: "/dashboard/rates",
+    keywords: ["rate", "chart", "formula", "fat", "snf", "clr", "lactometer", "cow", "buffalo", "matrix", "calculate"],
+    content:
+      "Milkify supports 3 automated pricing models configurable independently for Cow and Buffalo milk under Rate Configuration (/dashboard/rates): (1) Fat-Only Base Rate: Base Rate + (Actual Fat - Standard Fat) * Fat Factor, (2) Dual Fat + SNF Matrix: Base Rate + Fat deviation + (Actual SNF - Standard 8.5 SNF) * SNF Factor, and (3) CLR Lactometer Degree Conversion: automatically derives SNF = (CLR / 4) + (Fat * 0.2) + 0.36. Rate updates apply immediately without page reloads.",
+  },
+  {
+    chunkId: "milkify-ten-day-billing",
+    module: "billing",
+    scope: "public",
+    title: "Automated 10-Day Cycle Farmer Billing & Devanagari PDFs",
+    routeHref: "/dashboard/billing",
+    keywords: ["10-day", "billing", "cycle", "sprint", "payout", "settlement", "marathi", "devanagari", "pdf", "zero collection"],
+    content:
+      "Following Indian dairy cooperative standards, Milkify runs 3 billing cycles monthly: Cycle 1 (1st-10th), Cycle 2 (11th-20th), and Cycle 3 (21st-month end). At cycle close, Milkify aggregates all morning and evening deliveries per farmer, deducts unpaid Cattle Feed / Store Milk-Pay bills and advance loans, and generates crisp Unicode Devanagari (Marathi/Hindi) batch PDF payout slips. Milkify's Zero-Collection Alert Engine also detects active members with zero milk pours during a cycle and triggers SMS/email alerts for cattle health follow-up.",
+  },
+  {
+    chunkId: "milkify-milkpay-credit",
+    module: "milkpay",
+    scope: "public",
+    title: "Farmer Milk Credit (Milk-Pay) Store Deductions",
+    routeHref: "/dashboard/store",
+    keywords: ["milk-pay", "milkpay", "farmer", "credit", "feed", "deduction", "adjustment", "no cash", "cattle feed"],
+    content:
+      "Farmer Milk-Pay allows registered dairy farmers to purchase cattle feed, mineral mixtures, veterinary supplements, paneer, or ghee from the dairy store without paying upfront cash. When 'Farmer Milk Bill Deduction' is chosen at POS or online storefront, the backend verifies the farmer's registered Member ID/mobile and live unsettled dairy cash balance (unpaid milk intake minus pending store adjustments). If feasible, the purchase is confirmed and automatically subtracted from their upcoming 10-day milk payout statement.",
+  },
+  {
+    chunkId: "milkify-public-storefront",
+    module: "store_pos",
+    scope: "public",
+    title: "Branded Public Storefronts (/store/[slug]) & Live Socket Sync",
+    routeHref: "/#ecosystem",
+    keywords: ["storefront", "ecommerce", "online", "slug", "order", "razorpay", "countdown", "socket", "out of stock"],
+    content:
+      "Every dairy on Milkify gets an interactive public e-commerce storefront at /store/[slug] selling milk, ghee, paneer, curd, cold beverages, cattle nutrition feed, dairy equipment, and village groceries. Inventory syncs live via Socket.io: walk-in POS sales or supplier purchases update online stock immediately. Online UPI/Razorpay checkouts use a 10-minute session countdown timer that automatically cancels abandoned checkouts and restores inventory safely.",
+  },
+  {
+    chunkId: "milkify-gps-geofencing",
+    module: "delivery_geofence",
+    scope: "public",
+    title: "15 km Haversine GPS Geofencing & Village Delivery Engine",
+    routeHref: "/dashboard/store",
+    keywords: ["gps", "geofence", "delivery", "radius", "km", "haversine", "distance", "fee", "free shipping"],
+    content:
+      "To prevent dairy spoilage on long unrefrigerated routes, Milkify validates customer delivery coordinates against the dairy center's GPS coordinates using the Haversine great-circle distance formula (configurable radius, e.g., 5-15 km). Customers outside the radius are shown a clear out-of-zone notice or Store Pickup option; customers inside automatically receive distance-calculated delivery fees or free delivery above the outlet's configured threshold.",
+  },
+  {
+    chunkId: "milkify-pos-thermal-a4",
+    module: "store_pos",
+    scope: "public",
+    title: "Walk-in Counter POS, 80mm Thermal Slips & A4 GST Invoices",
+    routeHref: "/dashboard/store",
+    keywords: ["pos", "thermal", "80mm", "58mm", "printer", "a4", "gst", "invoice", "receipt", "whatsapp", "epson", "tvs", "esc/pos"],
+    content:
+      "Milkify Walk-in POS supports barcode/SKU search, promo coupon recommendations, optional CGST/SGST tax slabs, and instant multi-mode payment (Cash, UPI QR, Card, Udhaar Credit, Farmer Milk-Pay). Every bill supports: (1) Classic 80mm (3-inch) and 58mm (2-inch) ESC/POS thermal receipt auto-print for USB/Bluetooth printers (Epson, TVS, Posiflex, Everycom), (2) Full Milkify A4 GST Tax Invoice (?format=a4), (3) Vector PDF download, and (4) 1-tap WhatsApp bill & payment reminder sharing.",
+  },
+  {
+    chunkId: "milkify-khata-returns",
+    module: "khata_accounting",
+    scope: "public",
+    title: "Customer Khata Ledger, Payment-In Udhaar & Sales Returns",
+    routeHref: "/dashboard/store",
+    keywords: ["khata", "udhaar", "ledger", "payment-in", "credit note", "sales return", "restock", "gstr-1", "csv"],
+    content:
+      "In the Bills, Invoices & Khata History tab of the Store Portal, admins get a Day-Book KPI strip (Gross Sales, Collected, Udhaar Due, Total GST, Returns), Excel/GSTR-1 Tax CSV exports, a searchable Customer Khata Directory drawer showing per-party Udhaar balances and WhatsApp statements, a '+ Pay In' modal to record partial or full due settlements, Duplicate-to-POS cloning, and Sales Return / Credit Note (CN-...) issuance that automatically adds returned units back into live inventory.",
+  },
+  {
+    chunkId: "milkify-expenses-purchases-estimates",
+    module: "expenses_purchases",
+    scope: "public",
+    title: "Milkify Expense Book, Supplier Purchases, Estimates & Valuation",
+    routeHref: "/dashboard/store",
+    keywords: ["expense", "payment-out", "cash drawer", "purchase", "vendor", "supplier", "estimate", "quotation", "challan", "valuation", "margin", "expiry"],
+    content:
+      "Milkify Store includes full back-office accounting: (1) Expense Book (Payment-Out): logs electricity, transport fuel, ice/chilling, packaging, and staff payouts with live Cash-in-Drawer reconciliation (Cash Sales - Cash Expenses - Vendor Cash Paid), (2) Supplier Purchase Bills & Vendor Khata: records wholesale inward stock with automatic StoreProduct stockQuantity increment, Input GST tracking, and Vendor Udhaar Payment-Out settlement, (3) Proforma Estimates & Delivery Challans: non-stock-deducting quotes printable in A4 and convertible into GST Bills in 1 click, and (4) Inventory Valuation & Margin Analytics flagging low-stock and expiring batches.",
+  },
+  {
+    chunkId: "milkify-gallery-multilang",
+    module: "gallery",
+    scope: "public",
+    title: "Milkify Multi-Language Video & Photo Gallery (English, हिंदी, मराठी)",
+    routeHref: "/gallery",
+    keywords: ["video", "gallery", "hindi", "marathi", "english", "promo", "demo", "watch", "photos"],
+    content:
+      "Visit the dedicated Video & Photo Gallery (/gallery) to watch official Milkify product films in English, हिंदी (Hindi), and मराठी (Marathi). The gallery features our animated ecosystem showcase with live language switching, our rural dairy documentary, services walkthrough, Smart Store POS demo, and editorial photography of milk collection centers, superstores, pure Bilona ghee/paneer craft, and farmer digital passbooks.",
+  },
+  {
+    chunkId: "milkify-pricing-portals",
+    module: "pricing",
+    scope: "public",
+    title: "Milkify SaaS Pricing Plans, 14-Day Trial & Portal Login Access",
+    routeHref: "/#pricing",
+    keywords: ["price", "pricing", "cost", "plan", "trial", "starter", "pro", "enterprise", "login", "portal", "master", "farmer"],
+    content:
+      "Milkify offers a 14-day free trial with three transparent plans: Starter (Basic) at ₹999/month (up to 50 farmers, daily milk collection, 10-day billing, Devanagari slips), Smart Dairy (Pro) at ₹2,499/month (most popular — unlimited farmers, branded public store, 80mm thermal POS, Milk-Pay, Razorpay, GPS geofencing, Khata Accounting), and Enterprise (Pro Max) at ₹4,999/month (multi-center chilling hubs, custom domain, IoT analyzer integration, 99.99% SLA). Dairy Admins and Farmers log in at /login; Master Franchise operators log in at /master/login.",
+  },
+  {
+    chunkId: "milkify-ai-forecasting",
+    module: "analytics",
+    scope: "public",
+    title: "AI Milk Yield Forecasting & Business Intelligence Dashboard",
+    routeHref: "/dashboard/analytics",
+    keywords: ["ai", "forecast", "prediction", "analytics", "yield", "7 days", "dashboard", "trends"],
+    content:
+      "Inside Dairy Admin Analytics (/dashboard/analytics), Milkify computes 7-day rolling milk yield and average Fat % forecasts using historical collection series cached weekly per dairy society, alongside shift comparisons, revenue collections, and top-performing village farmers.",
+  },
+  {
+    chunkId: "milkify-benefits-for-farmers",
+    module: "farmer_benefits",
+    scope: "public",
+    title: "Why Milkify is Good for Dairy Farmers (Transparency, Milk-Pay & Digital Passbook)",
+    routeHref: "/login",
+    keywords: [
+      "farmer",
+      "farmers",
+      "kisan",
+      "shetkari",
+      "shethkari",
+      "benefits",
+      "why",
+      "good",
+      "advantage",
+      "fayda",
+      "passbook",
+      "trust",
+      "transparent",
+      "payout",
+      "cattle",
+      "feed",
+    ],
+    content:
+      "Milkify empowers dairy farmers across 5 direct ways: (1) 100% Transparent Computerized Fat/SNF/CLR Rates: Every morning & evening pour calculates exact rate & ₹ payout automatically and prints an instant 80mm thermal slip — eliminating manual register mistakes or undercounting, (2) Verified 10-Day Cycle Statements: Farmers get crisp Marathi/Hindi/English Devanagari PDF payout sheets showing every liter, deduction, and net receivable, (3) Zero-Cash Cattle Feed via Farmer Milk-Pay: Farmers can buy cattle feed, mineral mix, ghee, and dairy supplies from the society store without cash upfront and settle automatically from their upcoming 10-day milk payout, (4) Farmer Portal Passbook (/login): Check daily pour history, Fat/SNF trends, and loan/store adjustments anytime on mobile, and (5) Proactive Cattle Health Alerts: Zero-collection alerts notify the center whenever a regular farmer unexpectedly stops pouring so support arrives early.",
+  },
+  {
+    chunkId: "milkify-benefits-for-dairy-owners",
+    module: "owner_benefits",
+    scope: "public",
+    title: "Why Dairy Owners & Collection Centers Choose Milkify",
+    routeHref: "/#ecosystem",
+    keywords: [
+      "owner",
+      "dairy",
+      "society",
+      "collection",
+      "center",
+      "benefit",
+      "revenue",
+      "save",
+      "time",
+      "accounting",
+      "why milkify",
+    ],
+    content:
+      "Milkify replaces paper registers and disconnected billing apps with one fast cloud system: (1) 4-second keyboard-first rush-hour collection saves 60+ minutes every morning/evening shift, (2) Automatic Customer Khata Udhaar recovery, Cash-in-Drawer tracking, Expense Book, and Supplier Purchase Vendor Payables prevent cash leakage, (3) Branded /store/[slug] online outlet with 15 km GPS delivery lets dairies sell fresh milk, ghee, paneer, and agro-feed directly to nearby families for extra profit, and (4) AI 7-day yield forecasting helps plan chilling & supply.",
+  },
+  {
+    chunkId: "milkify-limitations-and-boundaries",
+    module: "limitations",
+    scope: "public",
+    title: "Milkify Platform Limitations, Boundaries & AI Assistant Rules",
+    routeHref: "/#pricing",
+    keywords: [
+      "limit",
+      "limitation",
+      "limitations",
+      "cannot",
+      "offline",
+      "boundary",
+      "security",
+      "privacy",
+      "support",
+      "hardware",
+      "vet",
+      "gst",
+      "rule",
+    ],
+    content:
+      "Key Milkify platform & AI assistant limitations to be transparent about: (1) Milkify AI is strictly Read-Only: the chatbot CANNOT add milk entries, create POS bills, edit prices, record Udhaar payments, or delete records — all writes happen safely inside /dashboard/* UI workflows, (2) Strict Tenant & Role Isolation: Public visitors only see platform features & pricing; Storefront AI only sees that single store's public catalog; Admin Copilot only sees that logged-in dairy's records, (3) Internet & Hardware Requirements: Cloud sync, Razorpay UPI, and AI require active internet; direct automated RS-232 Milk Analyzer serial polling requires Enterprise setup (Starter/Pro use fast 4-second keyboard numpad entry alongside any analyzer/printer), (4) 15 km Geofence Limit: Online deliveries are capped within the configured GPS radius to prevent fresh dairy spoilage, and (5) Advisory Scope: 7-day yield forecasts and GST/Udhaar summaries assist planning but do not replace a certified Chartered Accountant for tax filings or a licensed veterinarian for cattle medical emergencies.",
+  },
+  {
+    chunkId: "milkify-hardware-printers-support",
+    module: "hardware_support",
+    scope: "public",
+    title: "Thermal Printers, Hardware Compatibility & Support Tickets",
+    routeHref: "/dashboard/support",
+    keywords: [
+      "printer",
+      "usb",
+      "bluetooth",
+      "epson",
+      "tvs",
+      "80mm",
+      "58mm",
+      "mobile",
+      "laptop",
+      "tablet",
+      "help",
+      "ticket",
+      "whatsapp",
+    ],
+    content:
+      "Milkify works on any Windows/Mac browser, Android tablet, or mobile phone with zero software installation. It supports standard USB & Bluetooth ESC/POS 80mm (3-inch) and 58mm (2-inch) thermal printers (Epson, TVS, Posiflex, Everycom) as well as A4 laser/inkjet PDF printing for GST invoices and 10-day Devanagari farmer settlements. Authenticated admins can raise priority Support Tickets anytime at /dashboard/support.",
+  },
+];
+
+module.exports = { MILKIFY_KNOWLEDGE_CORPUS };

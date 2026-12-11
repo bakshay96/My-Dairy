@@ -124,7 +124,6 @@ export default function LandingPage() {
   const [cinematicPlaying, setCinematicPlaying] = useState(true);
   const [cinematicScene, setCinematicScene] = useState(0);
   const [cinematicMuted, setCinematicMuted] = useState(true);
-  const [activeHeroService, setActiveHeroService] = useState(0);
   const videoRef = useRef(null);
 
   // Sync video play/pause with state
@@ -544,53 +543,6 @@ export default function LandingPage() {
 
   const filteredServices = serviceCategory === "all" ? ruralServices : ruralServices.filter((s) => s.category === serviceCategory);
 
-  const heroServiceReel = [
-    {
-      id: "intake",
-      title: "Precision Milk Intake",
-      tagline: "Cow & Buffalo Fat/SNF in 4s",
-      badge: "01 • VILLAGE INTAKE",
-      image: "https://images.unsplash.com/photo-1550583724-b2692b85b150?auto=format&fit=crop&w=600&q=80",
-      quote: "Rapid milk weighing, automatic FAT/SNF rate calculation, and instant 80mm Devanagari thermal slips.",
-      icon: Droplet,
-      accent: "from-blue-600 to-sky-500",
-      pill: "4-Sec Fast Desk",
-    },
-    {
-      id: "ecomm",
-      title: "Online Village Outlets",
-      tagline: "Branded /store/[slug] Outlets",
-      badge: "02 • DIGITAL OUTLETS",
-      image: "https://images.unsplash.com/photo-1628088062854-d1870b4553da?auto=format&fit=crop&w=600&q=80",
-      quote: "Every dairy gets an online digital storefront to accept orders for Desi Ghee, Paneer, and village Kirana 24/7.",
-      icon: Store,
-      accent: "from-amber-500 to-orange-500",
-      pill: "24/7 Web Orders",
-    },
-    {
-      id: "nutrition",
-      title: "Cattle Feed & Nutrition",
-      tagline: "50kg Feed & Mineral Care",
-      badge: "03 • ANIMAL CARE",
-      image: "https://images.unsplash.com/photo-1570042225831-d98fa7577f1e?auto=format&fit=crop&w=600&q=80",
-      quote: "High-protein cattle feed bags, mineral mixtures, and fodder seeds delivered straight to the farmer's cowshed.",
-      icon: ShoppingBag,
-      accent: "from-emerald-500 to-teal-500",
-      pill: "Zero-Cash Feed",
-    },
-    {
-      id: "wallet",
-      title: "Milk-Pay & 15km Delivery",
-      tagline: "Cashless Pay & GPS Geofence",
-      badge: "04 • CASHLESS FINTECH",
-      image: "https://images.unsplash.com/photo-1546484396-fb3fc6f95f98?auto=format&fit=crop&w=600&q=80",
-      quote: "Farmers buy groceries using pending milk earnings. Smart GPS geofencing restricts deliveries within 15 km.",
-      icon: Wallet,
-      accent: "from-purple-600 to-indigo-600",
-      pill: "15km Geofence",
-    },
-  ];
-
   const active = ecoServices[activeEcoService];
 
   return (
@@ -639,8 +591,8 @@ export default function LandingPage() {
           navHideTimerRef.current = setTimeout(() => setNavVisible(false), 2500);
         }}
         className={`fixed top-0 left-0 right-0 z-50 transition-all duration-500 ease-in-out ${navVisible
-            ? "translate-y-0 opacity-100 pointer-events-auto"
-            : "-translate-y-full opacity-0 pointer-events-none"
+          ? "translate-y-0 opacity-100 pointer-events-auto"
+          : "-translate-y-full opacity-0 pointer-events-none"
           } ${isScrolled
             ? "backdrop-blur-xl bg-white/85 dark:bg-slate-950/85 shadow-lg shadow-black/5 border-b border-slate-200/60 dark:border-slate-800/60"
             : "backdrop-blur-md bg-black/25 dark:bg-black/35 border-b border-white/10"
@@ -853,139 +805,7 @@ export default function LandingPage() {
       </section>
 
       {/* ── CORE VILLAGE PILLARS & LIVE DASHBOARD REEL ─────────────────────────────────────────── */}
-      <section className="py-10 sm:py-14 bg-white dark:bg-[#070b12] border-t border-slate-200/80 dark:border-slate-800/80 relative">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
 
-          {/* ── WHAT SERVICES WE CURRENTLY PROVIDE: LIVE VISUAL REEL ──── */}
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, delay: 0.4 }}
-            className="mt-0 text-left w-full max-w-7xl mx-auto">
-            <div className="flex items-center justify-between mb-3 px-1">
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] font-mono font-black uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                  WHAT SERVICES WE CURRENTLY PROVIDE
-                </span>
-                <span className="text-[10px] text-slate-400 font-medium hidden sm:inline">&bull; Click any card to explore</span>
-              </div>
-              <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                4 Core Village Pillars
-              </span>
-            </div>
-
-            {/* 4 Interactive Service Cards with Real Dairy Images */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              {heroServiceReel.map((svc, idx) => {
-                const isActive = activeHeroService === idx;
-                return (
-                  <div
-                    key={svc.id}
-                    onClick={() => setActiveHeroService(idx)}
-                    className={`group cursor-pointer rounded-2xl overflow-hidden border-2 transition-all duration-300 relative bg-white dark:bg-slate-900 shadow-md flex flex-col justify-between ${isActive
-                      ? "border-blue-500 ring-4 ring-blue-500/20 scale-[1.02] shadow-xl"
-                      : "border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:scale-[1.01]"
-                      }`}
-                  >
-                    {/* Image header with gradient overlay */}
-                    <div className="h-28 sm:h-32 w-full relative overflow-hidden bg-slate-100 dark:bg-slate-800">
-                      <img
-                        src={svc.image}
-                        alt={svc.title}
-                        onError={(e) => {
-                          e.currentTarget.onerror = null;
-                          e.currentTarget.src = "https://images.unsplash.com/photo-1550583724-b2692b85b150?auto=format&fit=crop&w=600&q=80";
-                        }}
-                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/20 to-transparent" />
-                      <div className="absolute top-2 left-2">
-                        <span className="text-[9px] font-mono font-black uppercase px-2 py-0.5 rounded-md bg-black/60 text-white backdrop-blur-md border border-white/20">
-                          {svc.badge}
-                        </span>
-                      </div>
-                      <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between text-white">
-                        <span className="text-xs font-black drop-shadow-sm line-clamp-1">{svc.title}</span>
-                        <span className="text-[9px] font-bold bg-white/20 backdrop-blur-md px-1.5 py-0.5 rounded-sm shrink-0">
-                          {svc.pill}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Card Content & Quote */}
-                    <div className="p-3 flex flex-col justify-between flex-1 bg-white/95 dark:bg-slate-900/95">
-                      <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium leading-snug line-clamp-2">
-                        {svc.quote}
-                      </p>
-                      <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[10px] font-bold">
-                        <span className={isActive ? "text-blue-600 dark:text-blue-400" : "text-slate-400"}>
-                          {svc.tagline}
-                        </span>
-                        <ArrowRight className={`h-3 w-3 transition-transform ${isActive ? "text-blue-500 translate-x-1" : "text-slate-400"}`} />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </motion.div>
-
-          {/* Stat strip (Full Width & Responsive) */}
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, delay: 0.45 }}
-            className="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-3 w-full max-w-7xl mx-auto">
-            {[
-              { label: "Active Dairy Centers", val: "48+", icon: "🏪" },
-              { label: "Daily Milk Processed", val: "64K L", icon: "🥛" },
-              { label: "Farmers Registered", val: "5,900+", icon: "👨‍🌾" },
-              { label: "Platform Uptime", val: "99.9%", icon: "⚡" },
-            ].map((s) => (
-              <div key={s.label} className="p-3.5 rounded-2xl bg-white/80 dark:bg-slate-900/60 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 text-center shadow-xs">
-                <div className="text-xl mb-1">{s.icon}</div>
-                <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">{s.val}</div>
-                <div className="text-xs text-slate-500 dark:text-slate-400 font-semibold">{s.label}</div>
-              </div>
-            ))}
-          </motion.div>
-
-          {/* Live dashboard preview bar (Full Width & Responsive) */}
-          <motion.div initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, delay: 0.5 }}
-            className="mt-8 sm:mt-10 w-full max-w-7xl mx-auto">
-            <div className="rounded-3xl overflow-hidden border border-slate-200/80 dark:border-slate-700/50 shadow-2xl bg-white dark:bg-slate-900/90 backdrop-blur-xl">
-              {/* Window chrome */}
-              <div className="flex items-center gap-2 px-5 py-2.5 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700">
-                <div className="w-3 h-3 rounded-full bg-red-400" />
-                <div className="w-3 h-3 rounded-full bg-amber-400" />
-                <div className="w-3 h-3 rounded-full bg-emerald-400" />
-                <span className="ml-3 text-xs font-mono text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                  <Lock className="h-3 w-3 text-emerald-500" />
-                  milkify.app/dashboard &bull; Anand Dairy Society
-                </span>
-                <span className="ml-auto flex items-center gap-1.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  Live Session
-                </span>
-              </div>
-              {/* Dashboard metrics preview */}
-              <div className="p-4 sm:p-6">
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                  {[
-                    { label: "Today's Intake", val: "1,480.50 L", sub: "↑ 8.4% from yesterday", color: "text-blue-600 dark:text-blue-400", bg: "bg-blue-50 dark:bg-blue-950/40", icon: "💧" },
-                    { label: "Active Farmers", val: "124", sub: "100% passbook synced", color: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-50 dark:bg-emerald-950/40", icon: "👥" },
-                    { label: "Fat / SNF Quality", val: "4.2 / 8.6", sub: "Grade A Premium", color: "text-purple-600 dark:text-purple-400", bg: "bg-purple-50 dark:bg-purple-950/40", icon: "🧪" },
-                    { label: "Cycle Payout", val: "₹3,42,800", sub: "Cycle 1 Auto-settled", color: "text-amber-600 dark:text-amber-400", bg: "bg-amber-50 dark:bg-amber-950/40", icon: "💰" },
-                  ].map((m) => (
-                    <div key={m.label} className={`p-3.5 rounded-2xl ${m.bg} text-left`}>
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide">{m.label}</span>
-                        <span className="text-base">{m.icon}</span>
-                      </div>
-                      <div className={`text-lg sm:text-xl font-black ${m.color}`}>{m.val}</div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold mt-0.5">{m.sub}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </motion.div>
-        </div>
-      </section>
 
       {/* ── DEDICATED INTERACTIVE VIDEO & PHOTO GALLERY SHOWCASE ───────── */}
       <MilkifyMediaGallery />

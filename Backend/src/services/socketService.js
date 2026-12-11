@@ -11,6 +11,21 @@
  */
 
 let _io = null;
+const _ragSyncTimers = new Map();
+
+function scheduleStoreRagSync(adminId) {
+  if (!adminId) return;
+  const key = adminId.toString();
+  if (_ragSyncTimers.has(key)) clearTimeout(_ragSyncTimers.get(key));
+  const timer = setTimeout(() => {
+    _ragSyncTimers.delete(key);
+    try {
+      const { syncStorefrontCatalogRagChunk } = require("../RAG/ragEngine");
+      syncStorefrontCatalogRagChunk(adminId).catch(() => {});
+    } catch {}
+  }, 2000);
+  _ragSyncTimers.set(key, timer);
+}
 
 /** Called once from app.js after socket.io is initialized */
 function initSocketService(io) {
@@ -125,6 +140,7 @@ function emitStoreOrderStatusUpdated(adminId, orderNumber, newStatus) {
 
 /** Emit real-time inventory updates to public store and admin */
 function emitStoreInventoryUpdated(adminId, slug, data = {}) {
+  scheduleStoreRagSync(adminId);
   const io = getIo();
   if (!io) return;
   const payload = { ...data, timestamp: new Date().toISOString() };
@@ -143,6 +159,7 @@ function emitStoreCouponsUpdated(adminId, slug, data = {}) {
 
 /** Emit real-time profile / settings updates to public store and admin */
 function emitStoreProfileUpdated(adminId, slug, data = {}) {
+  scheduleStoreRagSync(adminId);
   const io = getIo();
   if (!io) return;
   const payload = { ...data, timestamp: new Date().toISOString() };
