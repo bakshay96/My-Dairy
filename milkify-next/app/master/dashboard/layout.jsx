@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import Brand from "@/components/ui/Brand";
 import ThemeToggle from "@/components/ui/ThemeToggle";
+import MilkifyLiveWalkthrough from "@/components/ui/MilkifyLiveWalkthrough";
 import { cn } from "@/lib/utils";
 import api from "@/lib/api";
 import { socket } from "@/lib/socket";
@@ -447,6 +448,9 @@ export default function MasterDashboardLayout({ children }) {
         {/* Main content */}
         <main className="flex-1 overflow-y-auto bg-slate-50 dark:bg-slate-950">
           <div className="p-4 md:p-6 lg:p-8 max-w-7xl mx-auto">
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <MilkifyLiveWalkthrough tourType="master" triggerLabel="Master Live Walkthrough" />
+            </div>
             {children}
           </div>
         </main>

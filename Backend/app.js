@@ -19,6 +19,8 @@ const { masterRouter } = require("./src/MasterAdmin/masterAdmin.routes");
 const ticketRouter = require("./src/Ticket/ticket.routes");
 const { adminMediaRouter, masterMediaRouter } = require("./src/Media/media.routes");
 const { storeRouter } = require("./src/Store/store.routes");
+const { ragRouter } = require("./src/RAG/rag.routes");
+const { ensureRagCorpusSynced } = require("./src/RAG/ragEngine");
 const authMiddleware = require("./src/middleware/authMiddleware");
 const subscriptionGuard = require("./src/middleware/subscriptionGuard");
 const { analyticsRouter } = require("./src/Analytics/analyticsRoutes");
@@ -196,6 +198,9 @@ app.use("/api/media", authMiddleware, subscriptionGuard, adminMediaRouter);
 // Dairy Store & Cattle Feed E-Commerce Ecosystem
 app.use("/api/store", storeRouter);
 
+// Intelligent Hybrid-RAG AI Assistant
+app.use("/api/ai/rag", ragRouter);
+
 // ============================================================
 // 404 HANDLER
 // ============================================================
@@ -233,6 +238,9 @@ server.listen(PORT, async () => {
 
     // Pre-download Devanagari fonts so Hindi/Marathi PDFs are instant
     await preloadDevanagariFonts().catch(() => { });
+
+    // Sync Milkify RAG vector/keyword corpus cleanly in background
+    ensureRagCorpusSynced().catch((err) => console.warn("[RAG] Startup sync warning:", err.message));
 
     transporter.verify((error) => {
       if (error) console.log("⚠ Email service error:", error.message);

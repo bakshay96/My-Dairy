@@ -63,6 +63,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import ThemeToggle from "@/components/ui/ThemeToggle";
 import SessionTimer from "@/components/ui/SessionTimer";
+import MilkifyLiveWalkthrough from "@/components/ui/MilkifyLiveWalkthrough";
 import { socket } from "@/lib/socket";
 import { useAuthStore } from "@/lib/store";
 import { CopyIcon } from "lucide-react";
@@ -2361,6 +2362,9 @@ export default function DairyAdminStorePage() {
 
           {/* Right: Compact Action Controls */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="hidden sm:block">
+              <MilkifyLiveWalkthrough tourType="admin" triggerLabel="Live Tour" compact />
+            </div>
             <SessionTimer />
             <ThemeToggle />
 
