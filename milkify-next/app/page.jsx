@@ -9,7 +9,6 @@ import Brand from "@/components/ui/Brand";
 import ThemeToggle from "@/components/ui/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import CinematicCanvas from "@/components/ui/CinematicCanvas";
-import MilkifyMediaGallery from "@/components/landing/MilkifyMediaGallery";
 import {
   Droplet,
   Calculator,
@@ -618,11 +617,6 @@ export default function LandingPage() {
             <Link href="/gallery" className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${isScrolled ? "hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300" : "hover:bg-white/10 text-emerald-300"}`}>
               <span>Gallery</span>
             </Link>
-            <Link href="/version" className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${isScrolled ? "hover:bg-amber-50 dark:hover:bg-amber-950/40 text-amber-600 dark:text-amber-400" : "hover:bg-white/10 text-amber-300"}`}>
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>v2.5.0</span>
-              <span className="text-[10px] bg-emerald-500 text-white px-1.5 py-0.5 rounded-full font-black">NEW</span>
-            </Link>
           </nav>
 
           <div className="flex items-center gap-2">
@@ -634,23 +628,11 @@ export default function LandingPage() {
                 </Button>
               </Link>
             ) : (
-              <div className="flex items-center gap-2">
-                <Link href="/login">
-                  <Button variant="ghost" className={`h-9 px-4 rounded-xl font-bold text-sm hidden sm:flex ${isScrolled ? "text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800" : "text-white hover:bg-white/10"}`}>
-                    Sign In
-                  </Button>
-                </Link>
-                <Link href="/login">
-                  <Button className="h-9 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold shadow-lg shadow-blue-500/20 text-sm">
-                    Get Started
-                  </Button>
-                </Link>
-                <Link href="/master/login" className="hidden md:flex">
-                  <Button variant="outline" className={`h-9 px-3 rounded-xl text-xs font-bold ${isScrolled ? "border-slate-300 dark:border-slate-700" : "border-white/20 bg-black/40 text-white hover:bg-black/60"}`}>
-                    <Lock className="h-3.5 w-3.5 mr-1.5 text-purple-400" /> Master
-                  </Button>
-                </Link>
-              </div>
+              <Link href="/login">
+                <Button className="h-9 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold shadow-lg shadow-blue-500/20 text-sm">
+                  Get Started <ArrowRight className="h-4 w-4 ml-1" />
+                </Button>
+              </Link>
             )}
           </div>
         </div>
@@ -805,10 +787,6 @@ export default function LandingPage() {
       </section>
 
       {/* ── CORE VILLAGE PILLARS & LIVE DASHBOARD REEL ─────────────────────────────────────────── */}
-
-
-      {/* ── DEDICATED INTERACTIVE VIDEO & PHOTO GALLERY SHOWCASE ───────── */}
-      <MilkifyMediaGallery />
 
       {/* ── OUR SERVICES: RURAL E-COMMERCE & BEYOND DAIRY PLATFORM ────── */}
       <section id="services" className="py-12 sm:py-16 relative overflow-hidden bg-white/70 dark:bg-slate-900/50 border-t border-slate-200/80 dark:border-slate-800/60">
@@ -2031,7 +2009,7 @@ export default function LandingPage() {
             <div>
               <h4 className="text-xs font-black text-white uppercase tracking-widest mb-4">Platform</h4>
               <div className="space-y-2.5 text-sm text-slate-400">
-                {[["Dairy Admin Portal", "/login"], ["Master Control Center", "/master/login"], ["Register Dairy", "/login?tab=register"], ["Milkify admin store", "/dashboard/store"], ["v2.5.0 Release Notes", "/version"]].map(([label, href]) => (
+                {[["Dairy Admin Portal", "/login"], ["Master Control Center", "/master/login"], ["Register Dairy", "/login?tab=register"], ["Video & Photo Gallery", "/gallery"], ["Version & Updates (v2.5.0)", "/version"]].map(([label, href]) => (
                   <Link key={label} href={href} className="block hover:text-white transition-colors">{label}</Link>
                 ))}
               </div>
@@ -2050,7 +2028,7 @@ export default function LandingPage() {
           <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
             <p>© 2026 Milkify Dairy Systems. All rights reserved.</p>
             <div className="flex items-center gap-4">
-              <span className="font-mono">v2.5.0</span>
+              <Link href="/version" className="font-mono hover:text-slate-300 transition-colors">Version &amp; Updates (v2.5.0)</Link>
               <span>Built in India 🇮🇳</span>
               <span>Cloud-Powered Dairy Platform</span>
             </div>

@@ -82,7 +82,7 @@ async function handleRagChatRequest({ req, res, persona, adminId = null, storeSl
       citationsUsed: (result.citations || []).map((c) => c.chunkId),
       modelUsed: result.modelUsed,
       latencyMs: result.latencyMs,
-      status: result.modelUsed === "grounded-rag-fallback" ? "fallback" : "ok",
+      status: result.aiStatus && result.aiStatus !== "ok" ? "fallback" : "ok",
     }).catch(() => {});
 
     if (wantsStream) {
@@ -90,7 +90,7 @@ async function handleRagChatRequest({ req, res, persona, adminId = null, storeSl
         thoughtSummary: result.thoughtSummary,
         toolsCalled: result.toolsCalled,
         citations: result.citations,
-        modelUsed: result.modelUsed,
+        aiStatus: result.aiStatus || "ok",
       });
 
       const words = result.answer.split(/(\s+)/);
@@ -99,7 +99,7 @@ async function handleRagChatRequest({ req, res, persona, adminId = null, storeSl
         if (sseClosed) break;
         sendSse("delta", { text: words.slice(i, i + chunkSize).join("") });
       }
-      sendSse("done", { latencyMs: result.latencyMs });
+      sendSse("done", { latencyMs: result.latencyMs, aiStatus: result.aiStatus || "ok" });
       return res.end();
     }
 
@@ -118,10 +118,17 @@ async function handleRagChatRequest({ req, res, persona, adminId = null, storeSl
 
     if (heartbeatTimer) clearInterval(heartbeatTimer);
     if (wantsStream && !res.writableEnded) {
-      sendSse("error", { message: "Milkify AI encountered a temporary error. Please retry." });
+      sendSse("error", {
+        message: "Milkify Mitra had a brief connection hiccup. Please tap Retry to ask again.",
+        retryable: true,
+      });
       return res.end();
     }
-    return res.status(500).json({ success: false, message: "RAG assistant request failed." });
+    return res.status(500).json({
+      success: false,
+      message: "Milkify Mitra had a brief connection hiccup. Please retry.",
+      aiStatus: "unavailable",
+    });
   } finally {
     if (heartbeatTimer) clearInterval(heartbeatTimer);
   }
