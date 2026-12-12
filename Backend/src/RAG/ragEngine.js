@@ -8,10 +8,11 @@ const GEMINI_EMBED_MODEL = "gemini-embedding-001";
 const EMBEDDING_DIMS = 768;
 // Ordered by live reliability + speed (verified via live telemetry)
 const CHAT_MODEL_CHAIN = [
-  "gemini-3.5-flash",
-  "gemini-3.5-flash-lite",
-  "gemini-2.5-flash",
-  "gemini-3-flash-preview",
+  { name: "gemini-3.5-flash", supportsThinking: true },
+  { name: "gemini-3.5-flash-lite", supportsThinking: true },
+  { name: "gemini-2.5-flash", supportsThinking: true },
+  { name: "gemini-flash-lite-latest", supportsThinking: false },
+  { name: "gemini-3-flash-preview", supportsThinking: true },
 ];
 
 // Bounded caches to keep RAG retrieval <10ms on warm paths
@@ -442,28 +443,55 @@ function buildFastIntentAnswer({ fastIntent, persona, storeSlug }) {
 
   return {
     answer:
-      "Namaste! 🙏 Welcome to **Milkify Thinking AI**. Ask me anything about:\n\n" +
-      "- **Why Milkify Helps Farmers & Dairies:** Transparent Fat/SNF/CLR slips, 10-day cycle Marathi PDFs, and zero-cash Cattle Feed via **Milk-Pay**\n" +
-      "- **Smart Store POS & Accounting:** 80mm thermal receipts, A4 GST bills, Customer Khata Udhaar & Cash Register\n" +
-      "- **Plans, Video Demos & Limitations:** Starter/Pro/Enterprise pricing (`/#pricing`), `/gallery` videos, and honest AI read-only limits\n\n" +
-      "Try asking: *\"Why is Milkify good for farmers?\"* or *\"What are Milkify AI's limitations?\"*",
-    thoughtSummary: "Presented Milkify public assistant capabilities immediately.",
+      "Namaste! 🙏 I am **Milkify Mitra**, your smart dairy companion. Ask me anything about:\n\n" +
+      "- **Farmer & Dairy Benefits:** Transparent Fat/SNF/CLR slips, 10-day cycle Marathi PDFs & zero-cash Cattle Feed via **Milk-Pay**\n" +
+      "- **Store POS & Khata:** 80mm thermal receipts, A4 GST bills, Customer Udhaar & Cash Register\n" +
+      "- **Plans & Capabilities:** Starter/Pro/Enterprise pricing (`/#pricing`), `/gallery` videos & assistant boundaries\n\n" +
+      "Try asking: *\"Why is Milkify good for farmers?\"*",
+    thoughtSummary: "Ready to help with Milkify features, pricing, and workflows.",
     citations: [],
     toolsCalled: [],
     modelUsed: "instant-intent-router",
+    aiStatus: "ok",
     latencyMs: 2,
   };
 }
 
-function buildStructuredGroundedFallback(retrievedChunks = []) {
-  const usable = retrievedChunks.filter((c) => c && c.content).slice(0, 2);
-  if (!usable.length) {
-    return "I checked the Milkify knowledge base, but could not find a high-confidence match. You can ask about **farmer benefits**, **10-day billing**, **Fat/SNF rate formulas**, **Store POS & Khata**, **pricing plans**, or **Milkify limitations**.";
+function buildStructuredGroundedFallback(retrievedChunks = [], query = "", toolSnapshots = []) {
+  const toolLines = [];
+  if (Array.isArray(toolSnapshots) && toolSnapshots.length > 0) {
+    for (const snap of toolSnapshots.slice(0, 2)) {
+      if (snap?.result && !snap.result.error) {
+        const summaryPairs = Object.entries(snap.result)
+          .filter(([, v]) => v !== null && v !== undefined && typeof v !== "object")
+          .slice(0, 6)
+          .map(([k, v]) => `**${k.replace(/([A-Z])/g, " $1").trim()}:** ${v}`);
+        if (summaryPairs.length) {
+          toolLines.push(`**Live Dairy Data:** ${summaryPairs.join(" • ")}`);
+        }
+      }
+    }
   }
-  return (
-    usable.map((c) => `### ${c.title}\n${c.content}`).join("\n\n") +
-    "\n\n*(Served directly from the verified Milkify Knowledge Base for instant accuracy.)*"
-  );
+
+  const usable = retrievedChunks.filter((c) => c && c.content && (c.score || 0) >= 0.14).slice(0, 2);
+  if (!usable.length && !toolLines.length) {
+    return {
+      answer:
+        "I had trouble connecting to the live assistant right now, and couldn't match a direct topic for that wording.\n\n" +
+        "Tap **Retry** below or ask about **farmer benefits**, **10-day billing**, **Rate Matrix**, **Store POS & Khata**, or **Milkify plans**.",
+      aiStatus: "unavailable",
+    };
+  }
+
+  const parts = [];
+  if (toolLines.length) parts.push(toolLines.join("\n"));
+  if (usable.length) {
+    parts.push(usable.map((c) => `**${c.title}**\n${c.content}`).join("\n\n"));
+  }
+  return {
+    answer: parts.join("\n\n"),
+    aiStatus: "degraded",
+  };
 }
 
 function buildSystemInstruction({ persona, retrievedChunks, storeSlug }) {
@@ -506,18 +534,22 @@ ${contextBlock || "No direct knowledge chunks retrieved."}
 </VERIFIED_MILKIFY_CONTEXT>`;
 }
 
-async function callGeminiWithThinking({ modelName, systemInstruction, contents, tools }) {
+async function callGeminiWithThinking({ modelName, supportsThinking = true, systemInstruction, contents, tools }) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY missing");
+
+  const generationConfig = {
+    temperature: 0.25,
+    maxOutputTokens: 750,
+  };
+  if (supportsThinking) {
+    generationConfig.thinkingConfig = { thinkingBudget: 256, includeThoughts: true };
+  }
 
   const body = {
     systemInstruction: { parts: [{ text: systemInstruction }] },
     contents,
-    generationConfig: {
-      temperature: 0.25,
-      maxOutputTokens: 750,
-      thinkingConfig: { thinkingBudget: 256, includeThoughts: true },
-    },
+    generationConfig,
   };
 
   if (Array.isArray(tools) && tools.length > 0) {
@@ -538,31 +570,56 @@ async function callGeminiWithThinking({ modelName, systemInstruction, contents, 
     );
     const json = await res.json();
     if (!res.ok) {
-      throw new Error(json?.error?.message || `Gemini HTTP ${res.status}`);
+      const msg = json?.error?.message || `Gemini HTTP ${res.status}`;
+      if (supportsThinking && res.status === 400 && /thinking/i.test(msg)) {
+        return callGeminiWithThinking({
+          modelName,
+          supportsThinking: false,
+          systemInstruction,
+          contents,
+          tools,
+        });
+      }
+      throw new Error(msg);
     }
+
+    const parts = json?.candidates?.[0]?.content?.parts || [];
+    const hasUsableOutput = parts.some(
+      (p) => (!p.thought && typeof p.text === "string" && p.text.trim()) || p.functionCall
+    );
+    if (!hasUsableOutput) {
+      const finishReason = json?.candidates?.[0]?.finishReason || "EMPTY";
+      throw new Error(`Model ${modelName} returned unusable output (${finishReason})`);
+    }
+
     return json;
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function callGeminiWithResilientFallback({ systemInstruction, contents, tools }) {
+async function callGeminiWithResilientFallback({ systemInstruction, contents, tools, onFallback = () => {} }) {
   let lastErr = null;
-  for (const candidateModel of CHAT_MODEL_CHAIN) {
+  for (let i = 0; i < CHAT_MODEL_CHAIN.length; i++) {
+    const candidate = CHAT_MODEL_CHAIN[i];
+    if (i > 0) {
+      onFallback(candidate.name, i);
+    }
     try {
       const json = await callGeminiWithThinking({
-        modelName: candidateModel,
+        modelName: candidate.name,
+        supportsThinking: candidate.supportsThinking,
         systemInstruction,
         contents,
         tools,
       });
-      return { json, modelUsed: candidateModel };
+      return { json, modelUsed: candidate.name };
     } catch (err) {
       lastErr = err;
-      console.warn(`[RAG] Model ${candidateModel} unavailable (${err.message}); trying next fallback...`);
+      console.warn(`[RAG] Model ${candidate.name} unavailable (${err.message}); trying next fallback...`);
     }
   }
-  throw lastErr || new Error("All Gemini models failed");
+  throw lastErr || new Error("All AI models are currently unavailable");
 }
 
 /**
@@ -578,20 +635,21 @@ async function runThinkingRag({
   onEvent = () => {},
 }) {
   if (fastIntent) {
-    return buildFastIntentAnswer({ fastIntent, persona, storeSlug });
+    return { ...buildFastIntentAnswer({ fastIntent, persona, storeSlug }), aiStatus: "ok" };
   }
 
   const tStart = Date.now();
   const toolsCalled = [];
+  const toolSnapshots = [];
   const thoughtsCollected = [];
 
-  onEvent("status", { step: "retrieving", label: "Searching Milkify Knowledge Base..." });
+  onEvent("status", { step: "retrieving", label: "Understanding your question..." });
   const retrievedChunks = await hybridRetrieve({ query, persona, storeSlug, topK: 5 });
 
   onEvent("status", {
     step: "sources_found",
-    label: `Matched ${retrievedChunks.length} Milkify knowledge source(s)...`,
-    matchedSources: retrievedChunks.slice(0, 3).map((c) => ({ title: c.title, module: c.module })),
+    label: "Found helpful Milkify info...",
+    matchedSources: retrievedChunks.slice(0, 2).map((c) => ({ title: c.title, module: c.module })),
   });
 
   const systemInstruction = buildSystemInstruction({ persona, retrievedChunks, storeSlug });
@@ -613,9 +671,10 @@ async function runThinkingRag({
     { role: "user", parts: [{ text: `<USER_QUERY>\n${query}\n</USER_QUERY>` }] },
   ];
 
-  onEvent("status", { step: "thinking", label: "Reasoning & planning answer..." });
+  onEvent("status", { step: "thinking", label: "Thinking through a clear answer..." });
 
-  let modelUsed = CHAT_MODEL_CHAIN[0];
+  let modelUsed = CHAT_MODEL_CHAIN[0].name;
+  let aiStatus = "ok";
   let finalText = "";
 
   try {
@@ -625,6 +684,11 @@ async function runThinkingRag({
         systemInstruction,
         contents,
         tools: round < 2 ? allowedTools : [],
+        onFallback: () =>
+          onEvent("status", {
+            step: "retrying",
+            label: "Primary AI busy — switching smoothly to backup...",
+          }),
       });
       modelUsed = activeModel;
 
@@ -641,12 +705,10 @@ async function runThinkingRag({
         }
       }
 
-      // If the model didn't invoke a tool, we have our verified final response!
       if (functionCalls.length === 0) {
         break;
       }
 
-      // Append model turn (including functionCall parts) before appending functionResponse parts
       contents.push({ role: "model", parts: candidateParts.filter((p) => !p.thought) });
 
       const responseParts = [];
@@ -654,7 +716,7 @@ async function runThinkingRag({
         toolsCalled.push(fc.name);
         onEvent("status", {
           step: "tool",
-          label: `Checking live data: ${fc.name.replace(/_/g, " ")}...`,
+          label: "Checking live dairy data...",
           toolName: fc.name,
         });
 
@@ -671,6 +733,7 @@ async function runThinkingRag({
           resultPayload = { error: toolErr.message || "Live query failed." };
         }
 
+        toolSnapshots.push({ name: fc.name, result: resultPayload });
         responseParts.push({
           functionResponse: {
             name: fc.name,
@@ -680,20 +743,25 @@ async function runThinkingRag({
       }
 
       contents.push({ role: "user", parts: responseParts });
-      finalText = ""; // Reset so next round collects synthesized answer
-      onEvent("status", { step: "verifying", label: "Verifying facts & formatting answer..." });
+      finalText = "";
+      onEvent("status", { step: "verifying", label: "Preparing your formatted answer..." });
     }
   } catch (aiErr) {
-    console.warn("[RAG] AI generation failed, returning grounded RAG fallback:", aiErr.message);
-    modelUsed = "grounded-rag-fallback";
-    finalText = buildStructuredGroundedFallback(retrievedChunks);
+    console.warn("[RAG] All AI models failed, serving graceful fallback:", aiErr.message);
+    modelUsed = "verified-local-help";
+    const fallbackOut = buildStructuredGroundedFallback(retrievedChunks, query, toolSnapshots);
+    finalText = fallbackOut.answer;
+    aiStatus = fallbackOut.aiStatus;
   }
 
   // Sanitize accidental prompt-tag echoes or empty answers before returning
   finalText = finalText.replace(/<\/?USER_QUERY>/gi, "").trim();
   const cleanQ = query.trim().toLowerCase();
   if (!finalText || finalText.toLowerCase() === cleanQ || finalText.length < 15) {
-    finalText = buildStructuredGroundedFallback(retrievedChunks);
+    const fallbackOut = buildStructuredGroundedFallback(retrievedChunks, query, toolSnapshots);
+    finalText = fallbackOut.answer;
+    aiStatus = fallbackOut.aiStatus;
+    modelUsed = "verified-local-help";
   }
 
   const citations = retrievedChunks
@@ -709,7 +777,7 @@ async function runThinkingRag({
 
   const thoughtSummary = thoughtsCollected.length
     ? thoughtsCollected.join("\n").slice(0, 600)
-    : `Evaluated ${retrievedChunks.length} Milkify knowledge sources${toolsCalled.length ? ` and executed ${toolsCalled.length} live data check(s)` : ""}.`;
+    : `Checked ${retrievedChunks.length} Milkify info topic(s)${toolsCalled.length ? " and verified live records" : ""}.`;
 
   return {
     answer: finalText.trim(),
@@ -717,6 +785,7 @@ async function runThinkingRag({
     citations,
     toolsCalled: [...new Set(toolsCalled)],
     modelUsed,
+    aiStatus,
     latencyMs: Date.now() - tStart,
   };
 }
